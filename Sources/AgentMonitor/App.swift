@@ -1,0 +1,153 @@
+import AgentMonitorCore
+import SwiftUI
+
+@main
+struct AgentMonitorApp: App {
+    @State private var model = AppModel()
+    @State private var nav = Navigation()
+    @State private var extensions = ExtensionsModel()
+
+    var body: some Scene {
+        Window("Agent Monitor", id: "main") {
+            RootView()
+                .environment(model)
+                .environment(nav)
+                .environment(extensions)
+                .task {
+                    model.alerts.onOpen = { id in
+                        if id.isEmpty { nav.page = .alerts } else { nav.open(session: id) }
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    await model.run()
+                }
+                .task { await Snapshot.runIfAsked(nav: nav, model: model, extensions: extensions) }
+        }
+        .defaultWindowPlacement { _, context in
+            // Tall enough for the whole dashboard, but never larger than the screen.
+            let screen = context.defaultDisplay.visibleRect.size
+            return WindowPlacement(size: CGSize(width: min(1800, screen.width), height: min(1400, screen.height)))
+        }
+        .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Start an Agent…") { nav.launchShown = true }.keyboardShortcut("n")
+            }
+        }
+
+        Settings { SettingsView().environment(model) }
+
+        MenuBarExtra {
+            MenuPanel().environment(model).environment(nav)
+        } label: {
+            // Sessions waiting for an answer replace the working count.
+            let working = model.live.filter { $0.status == .working }.count
+            let asking = model.live.filter { $0.status == .needsYou }.count
+            if asking > 0 { Image(systemName: "exclamationmark.bubble.fill") } else { Image(nsImage: working > 0 ? BrandMark.menuBarWorking : BrandMark.menuBarIdle) }
+            Text("\(asking > 0 ? asking : working)")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+extension Page {
+    var symbol: String {
+        switch self {
+        case .dashboard: "gauge.with.dots.needle.50percent"
+        case .sessions: "bubble.left.and.bubble.right"
+        case .activity: "list.bullet"
+        case .tools: "wrench.and.screwdriver"
+        case .usage: "chart.bar"
+        case .processes: "cpu"
+        case .alerts: "bell"
+        case .extensions: "puzzlepiece.extension"
+        }
+    }
+}
+
+enum Page: String, CaseIterable, Identifiable {
+    case dashboard = "Dashboard", sessions = "Sessions", activity = "Activity", tools = "Tools"
+    case usage = "Usage", processes = "Processes", alerts = "Alerts", extensions = "Extensions"
+    var id: String { rawValue }
+}
+
+@MainActor @Observable final class Navigation {
+    var page: Page = .dashboard
+    var session: String?
+    var tool: String?
+    var askShown = false
+    /// A question to ask as soon as the Ask window opens.
+    var askFirst: String?
+    var paletteShown = false
+    var launchShown = false
+    /// Whether the Sessions page shows columns by status instead of the list.
+    var showsBoard = false
+
+    func ask(_ question: String? = nil) {
+        askFirst = question
+        askShown = true
+    }
+
+    func open(session id: String) {
+        session = id
+        showsBoard = false
+        page = .sessions
+    }
+}
+
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigation.self) private var nav
+
+    var body: some View {
+        @Bindable var nav = nav
+        VStack(spacing: 0) {
+            if let e = model.error ?? model.alertError {
+                Label { Text(e) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning) }
+                    .font(.callout).padding(8)
+            }
+            switch nav.page {
+            case .dashboard: DashboardView()
+            case .sessions: SessionsView()
+            case .activity: ActivityView()
+            case .tools: ToolsView()
+            case .usage: UsageView()
+            case .processes: ProcessesView()
+            case .alerts: AlertsView()
+            case .extensions: ExtensionsView()
+            }
+        }
+        .frame(minWidth: 1020, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Page", selection: $nav.page) {
+                    ForEach(Page.allCases) { p in
+                        Text(p == .alerts && model.unseenAlerts > 0 ? "Alerts (\(model.unseenAlerts))" : p.rawValue).tag(p)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+            }
+            if model.progress.bytesLeft > 5_000_000 {
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Reading history, \(Format.bytes(UInt64(model.progress.bytesLeft))) left").font(.caption)
+                    }
+                    .padding(.horizontal, 8)
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { nav.paletteShown.toggle() } label: { Label("Go to", systemImage: "magnifyingglass") }
+                    .help("Go to any page or session (⌘K)")
+                    .keyboardShortcut("k")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { nav.ask() } label: { Label("Ask", systemImage: "sparkles") }
+                    .help("Ask about your agents, answered on this Mac (⌘J)")
+                    .keyboardShortcut("j")
+            }
+        }
+        .overlay { if nav.paletteShown { CommandPalette() } }
+        .sheet(isPresented: $nav.launchShown) { LaunchSheet() }
+        .sheet(isPresented: $nav.askShown) { AskView() }
+    }
+}

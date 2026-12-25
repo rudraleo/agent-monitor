@@ -1,0 +1,129 @@
+import AgentMonitorCore
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var bytes: Int64 = 0
+    @State private var confirming = false
+    @State private var error: String?
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            GeneralSection()
+            Section("Saved conversations") {
+                Toggle(isOn: $model.keepsConversations) {
+                    Text("Keep full conversations")
+                    Text("Saves long prompts, replies and tool results in full, so you can still read them after an agent deletes its own files. They can include anything an agent read, such as passwords in a file. They stay on this Mac.")
+                }
+                LabeledContent("Space used") {
+                    HStack {
+                        if model.isSavingConversations { ProgressView().controlSize(.small) }
+                        Text(bytes, format: .byteCount(style: .file)).monospacedDigit()
+                        Button("Delete Saved Copies…") { confirming = true }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(Palette.critical) }
+            }
+            UpdateSection()
+        }
+        .formStyle(.grouped)
+        .frame(width: 520).fixedSize(horizontal: false, vertical: true)
+        .task {
+            while !Task.isCancelled {
+                bytes = model.store?.archive.bytes ?? 0
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .confirmationDialog("Delete the saved copies of every conversation?", isPresented: $confirming) {
+            Button("Delete Saved Copies", role: .destructive) {
+                Task {
+                    error = await model.deleteConversations()
+                    bytes = model.store?.archive.bytes ?? 0
+                }
+            }
+        } message: {
+            Text("This also turns off keeping full conversations. Conversations whose original files are gone will only have shortened text. The agents' own files are not touched.")
+        }
+    }
+}
+
+private struct GeneralSection: View {
+    @State private var status = SMAppService.mainApp.status
+    @State private var error: String?
+    var body: some View {
+        Section("General") {
+            Toggle(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set)) {
+                Text("Open at login")
+                Text("Alerts only work while Agent Monitor is running.")
+            }
+            if status == .requiresApproval {
+                LabeledContent("macOS is waiting for your approval.") { Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() } }
+            }
+            if let error { Text(error).foregroundStyle(Palette.critical) }
+        }
+        .task {
+            // It can also be changed in System Settings.
+            while !Task.isCancelled {
+                status = SMAppService.mainApp.status
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+    private func set(_ on: Bool) {
+        error = nil
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
+            self.error = "This could not be changed: \(error.localizedDescription)"
+        }
+        status = SMAppService.mainApp.status
+    }
+}
+
+/// There is no published download yet, so an update means building the source folder again.
+private struct UpdateSection: View {
+    private let source = SourceBuild(Bundle.main.infoDictionary)
+    @State private var changed: Bool?
+    @State private var building = false
+    @State private var error: String?
+    var body: some View {
+        Section("Updates") {
+            LabeledContent("Version") {
+                Text((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown") + (source.map { ", built \($0.built.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
+            }
+            if let source {
+                LabeledContent {
+                    if building { ProgressView().controlSize(.small) }
+                    Button(building ? "Building…" : "Update and Reopen", action: { update(source) }).disabled(changed != true || building)
+                } label: {
+                    Text(changed == nil ? "Checking the source" : changed! ? "The source is newer than this app" : "Up to date with its source")
+                    Text((source.folder as NSString).abbreviatingWithTildeInPath)
+                }
+                if let error { Text(error).foregroundStyle(Palette.critical).textSelection(.enabled) }
+            } else {
+                Text("The folder this app was built from isn't on this Mac, so it can't update itself.").foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            guard let source else { return }
+            while !Task.isCancelled {
+                changed = await offMain { source.hasChanged }
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+    private func update(_ source: SourceBuild) {
+        building = true
+        error = nil
+        Task {
+            do {
+                let new = try await offMainThrowing { try source.rebuild() }
+                try SourceBuild.reopen(new, at: Bundle.main.bundleURL, after: ProcessInfo.processInfo.processIdentifier)
+                NSApp.terminate(nil)
+            } catch {
+                self.error = "The build failed, so this version is still in place.\n\(error.localizedDescription)"
+                building = false
+            }
+        }
+    }
+}

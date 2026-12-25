@@ -1,0 +1,83 @@
+import Foundation
+
+/// Joins stored sessions to running processes and works out who is busy.
+public enum Live {
+    struct Registered { var pid: Int32, sessionID: String, status: String, started: Double }
+
+    /// Claude Code's own list of live sessions. Only the .json files are opened;
+    /// the .key files beside them are credentials and are never read.
+    static func registry(_ dir: String = home + "/.claude/sessions") -> [Registered] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+        return names.filter { $0.hasSuffix(".json") }.compactMap { name in
+            guard let d = FileManager.default.contents(atPath: dir + "/" + name),
+                let o = (try? JSONSerialization.jsonObject(with: d)) as? JSON, o.int("pid") > 0
+            else { return nil }
+            return Registered(
+                pid: Int32(o.int("pid")), sessionID: o.str("sessionId"), status: o.str("status"),
+                started: Double(o.int("startedAt")) / 1000)
+        }
+    }
+
+    public static func join(
+        sessions: [SessionRow], processes: [AgentProcess], waiting: Set<String> = [], now: Date = Date()
+    ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
+        var joined = join(sessions: sessions, processes: processes, registry: registry(), now: now)
+        for i in joined.sessions.indices where waiting.contains(joined.sessions[i].id) && joined.sessions[i].status != .ended {
+            joined.sessions[i].status = .needsYou
+        }
+        return joined
+    }
+
+    static func join(
+        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], now: Date
+    ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
+        var sessions = sessions
+        var owner: [Int32: String] = [:]
+        let roots = processes.filter { $0.root == $0.pid }
+        let rootsByPID = Dictionary(roots.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        let index = Dictionary(sessions.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        for r in registry {
+            // A dead process's id can be reused, so the process must predate the entry.
+            guard let p = rootsByPID[r.pid], p.started.timeIntervalSince1970 <= r.started + 5,
+                let i = index["claudeCode:\(r.sessionID)"]
+            else { continue }
+            owner[r.pid] = sessions[i].id
+            sessions[i].pid = r.pid
+            sessions[i].status = r.status == "idle" ? .idle : .working
+        }
+
+        // Other agents publish no live status. Take the newest session in the same
+        // folder, and call it working if its transcript moved in the last 20 seconds.
+        for p in roots where owner[p.pid] == nil {
+            guard
+                let i = sessions.indices.first(where: {
+                    sessions[$0].client == p.client && sessions[$0].pid == nil && !sessions[$0].cwd.isEmpty
+                        && sessions[$0].cwd == p.cwd && sessions[$0].last >= p.started
+                })
+            else { continue }
+            owner[p.pid] = sessions[i].id
+            sessions[i].pid = p.pid
+            sessions[i].status = now.timeIntervalSince(sessions[i].last) < 20 ? .working : .idle
+            sessions[i].statusIsEstimated = true
+        }
+        // One desktop app serves many chats, so its processes cannot be tied to a chat.
+        for i in sessions.indices where sessions[i].pid == nil && now.timeIntervalSince(sessions[i].last) < 20 {
+            sessions[i].status = .working
+            sessions[i].statusIsEstimated = true
+        }
+
+        let tagged = processes.map { p in
+            var p = p
+            p.session = owner[p.root]
+            return p
+        }
+        for p in tagged {
+            guard let s = p.session, let i = index[s] else { continue }
+            sessions[i].cpu += p.cpu
+            sessions[i].memory += p.memory
+            sessions[i].watts += p.watts
+        }
+        return (sessions, tagged)
+    }
+}

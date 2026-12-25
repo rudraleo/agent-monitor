@@ -1,0 +1,105 @@
+<img src="docs/brand/icon.svg" width="96" alt="">
+
+# Agent Monitor
+
+A native macOS app that shows what the AI agents on this Mac are doing: their conversations, tool calls,
+context, tokens, cost, subagents, and the CPU, memory and power they use. Everything stays on the Mac.
+
+## Launch
+
+    Scripts/bundle.sh --install  # build, copy to /Applications and open
+
+After that, open it like any app: Spotlight, Launchpad or `open -a "Agent Monitor"`. Closing the window leaves it running
+in the menu bar, which alerts need; use Quit in the menu bar panel to stop it. To start it at login, turn on
+Open at login in Settings (Command-comma). Settings also builds a new version when the source folder has changed;
+running the same command again does that too.
+
+For development:
+
+    Scripts/bundle.sh --run      # build and open "build/Agent Monitor.app"
+    swift test                   # core tests
+    swift run agentmon status    # check the data layer without the app
+
+Needs Xcode 27 and macOS 26 or later. If `xcode-select -p` points at the command line tools, set
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+
+## Layout
+
+- `Sources/AgentMonitorCore`: agent readers, incremental indexer, SQLite store, process sampler. No UI.
+- `Sources/AgentMonitor`: the SwiftUI app.
+- `Sources/agentmon`: command-line check of the core.
+
+## How it reads agents
+
+Agent files are opened read-only and followed from a saved position. The app's own database
+(`~/Library/Application Support/AgentMonitor`) keeps short previews and the position of each full record,
+which is read from the agent's file when you expand it. The previews contain conversation text.
+
+Anything too long for a preview is also saved in full, compressed, in `conversations.sqlite` in the same folder, so it can
+be read after the agent deletes its file. That can include anything the agent read. Turn it off or delete the copies in
+Settings (Command-comma). Search covers the previews, not the saved text.
+
+| Agent | Sessions, tools, tokens | Live status | Cost |
+| --- | --- | --- | --- |
+| Claude Code, including sessions started in Claude Desktop | Yes | Reported by the agent | Estimated from list prices |
+| Grok CLI | Yes | Estimated | Recorded by the agent |
+| Antigravity | Yes | Estimated | No published price |
+| Claude Desktop, Grok Build, Grok Bot | Processes only | No | No |
+
+## Extensions
+
+The Extensions page lists the plugins, mods, skills, MCP servers, hooks, subagents, commands and settings of each agent.
+
+| Agent | Turn on or off | Add and remove | How |
+| --- | --- | --- | --- |
+| Claude Code | plugins, mods, skills | plugins, skills, MCP servers | `claude plugin`, `claude mcp`, `skillOverrides` in `~/.claude/settings.json` |
+| Claude Desktop | in Claude | MCP servers | `claude_desktop_config.json` |
+| Grok Build (formerly Cursor) | in Grok Build | plugins, skills, MCP servers | `~/.cursor/plugins/local`, `~/.cursor/mcp.json` |
+| Grok CLI | plugins, MCP servers | plugins, skills, MCP servers | `grok plugin`, `grok mcp` |
+| Antigravity | plugins, MCP servers | plugins, skills, MCP servers | `agy plugin`, `agy mcp` |
+
+- **Marketplaces:** add `owner/repo` or a git address to see its plugins and what each contains. Only the file list and a few manifests are read, and nothing is installed until you choose agents for it.
+- **Safety:** variables, headers and anything that looks like a key are hidden. Files edited directly are first copied to `~/Library/Application Support/AgentMonitor/backups`, readable only by you. Removed skills go to the Trash.
+- **Editing:** instructions, memory, your own skills, subagents and commands, and keyboard shortcuts open in an editor. A save is refused if the file changed in the meantime. Projects in Desktop, Documents, Downloads and similar guarded folders are not searched.
+- **Settings:** choose Settings for Claude Code to change those with a fixed set of values. One bad value makes Claude Code ignore the whole file, so others are only shown, and permission settings are left out on purpose.
+- **Limits:** hooks are shown, not edited, and so are other agents' settings. A marketplace command that needs approval must be approved in Claude Code itself.
+
+Set `AGENTMON_LIVE=1` when running `swift test` to also install and remove a real plugin in a temporary home folder.
+
+## Alerts
+
+Needs you, high CPU, high memory, context nearly full and daily cost. Limits are on the Alerts page.
+Context is measured against the size where the agent usually compacts, which can be far below the model's window.
+"Needs you" relies on one Claude Code hook: `Scripts/claude-hook.py install` adds it and `remove` takes it out.
+
+"Stuck agent" needs a status the agent reports itself, so it covers Claude Code only. It stays quiet while anything the
+agent started is using the CPU. "Repeated failures" counts tool calls and API requests that fail within 10 minutes.
+Alerts stay marked until you open them or mark them as seen; a "Needs you" alert clears once you answer.
+
+## Finding your way
+
+**Activity** has a map of the hours agents work and a health score. The score is the plain average of the parts listed under it.
+**Tools** can show what agents call just before and after a tool. A session's **Overview** shows its task list, and
+**Subagents** shows a timeline of who ran when.
+
+Command-N starts Claude Code, Grok CLI or Antigravity in a folder, and an ended session has a Resume button. Both open the
+app that handles `.command` files, normally Terminal, and the agent asks for permission there as usual.
+
+Command-K goes to any page, session, agent setup or marketplace, or passes what you typed to Ask. Command-J opens Ask.
+The Sessions page can show a board with a column for each status.
+
+## Cost and billing
+
+Agents do not record who pays for a request. For each running Claude Code session the app checks which sign-in variables
+exist (names only, never values), the Claude Code settings files, and the plan type in `~/.claude.json`, then saves
+"plan" or "API". Claude usage from before that was saved is assumed to be on the current plan and shown as assumed.
+All amounts are list-price estimates, except Grok's, which it records itself. Extra usage beyond a plan cannot be told apart.
+
+## Colours
+
+All chart colours are in `Sources/AgentMonitor/Palette.swift`, with separate light and dark steps. The order matters:
+it keeps neighbouring colours apart for colour-blind readers. Each model keeps its colour on every page.
+
+## Brand
+
+Mark, colours and wording are in `docs/brand/BRAND.md`. After changing `docs/brand/icon.svg`, run `Scripts/make-icon.sh`.

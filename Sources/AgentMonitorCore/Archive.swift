@@ -1,0 +1,136 @@
+import Foundation
+import GRDB
+
+/// Full text of events whose preview had to be shortened, compressed, so a conversation
+/// stays readable after the agent deletes its own file. A separate database, so removing
+/// the copies gives the space back and leaves the history alone.
+public final class Archive: @unchecked Sendable {
+    private let url: URL
+    private let queue: DatabaseQueue
+
+    init(url: URL) throws {
+        self.url = url
+        queue = try DatabaseQueue(path: url.path)
+        try queue.write {
+            // `ts` guards against an event id being used again for something else.
+            try $0.execute(sql: "CREATE TABLE IF NOT EXISTS bodies(event INTEGER PRIMARY KEY, ts REAL NOT NULL, input BLOB, output BLOB)")
+        }
+    }
+
+    public var bytes: Int64 {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    struct Body {
+        var event: Int64, ts: Double
+        var input: String?, output: String?
+    }
+
+    func save(_ bodies: [Body]) throws {
+        try queue.write { db in
+            for b in bodies {
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO bodies VALUES (?,?,?,?)",
+                    arguments: [b.event, b.ts, try b.input.map(Self.pack), try b.output.map(Self.pack)])
+            }
+        }
+    }
+
+    func body(event: Int64, ts: Double) -> Body? {
+        try? queue.read { db in
+            try Row.fetchOne(db, sql: "SELECT input, output FROM bodies WHERE event = ? AND ts = ?", arguments: [event, ts]).map {
+                Body(event: event, ts: ts, input: Self.unpack($0["input"]), output: Self.unpack($0["output"]))
+            }
+        }
+    }
+
+    func remove(events: [Int64]) throws {
+        try queue.write { db in
+            for e in events { try db.execute(sql: "DELETE FROM bodies WHERE event = ?", arguments: [e]) }
+        }
+    }
+
+    func removeAll() throws {
+        try queue.write { try $0.execute(sql: "DELETE FROM bodies") }
+        try queue.vacuum()
+    }
+
+    private static func pack(_ s: String) throws -> Data {
+        try (Data(s.utf8) as NSData).compressed(using: .lzfse) as Data
+    }
+    private static func unpack(_ d: Data?) -> String? {
+        guard let d, let raw = try? (d as NSData).decompressed(using: .lzfse) else { return nil }
+        return String(decoding: raw as Data, as: UTF8.self)
+    }
+}
+
+extension Store {
+    public func setSavesFullText(_ on: Bool) {
+        archiveLock.withLock { savesFullText = on }
+    }
+
+    /// Copies the full text of up to `limit` events that have not been looked at yet, oldest
+    /// first as agents delete those first. Returns how many it looked at.
+    @discardableResult
+    public func saveFullText(limit: Int = 400) throws -> Int {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        guard savesFullText else { return 0 }
+        let rows = try pool.read {
+            try Row.fetchAll($0, sql: """
+                SELECT e.*, '' AS stitle, 'claudeCode' AS client,
+                  e.copied AND EXISTS(SELECT 1 FROM events o WHERE \(Self.sameEvent) AND o.copied = 0) AS shared
+                FROM events e WHERE e.kept = 0 ORDER BY e.id LIMIT ?
+                """, arguments: [limit]).map { (row: Self.event($0), shared: $0["shared"] as Bool) }
+        }
+        guard !rows.isEmpty else { return 0 }
+        // A fork's copied rows are read from the original's saved text.
+        let bodies: [Archive.Body] = rows.compactMap { r in
+            let e = r.row
+            let long = (input: Writer.isClipped(e.preview), output: Writer.isClipped(e.result))
+            guard !r.shared, long.input || long.output else { return nil }
+            return autoreleasepool {
+                let full = EventDetail.load(e)
+                let input = long.input && full.input != e.preview ? full.input : nil
+                let output = long.output && full.output != e.result ? full.output : nil
+                guard input != nil || output != nil else { return nil }
+                return Archive.Body(event: e.id, ts: e.ts.timeIntervalSince1970, input: input, output: output)
+            }
+        }
+        if !bodies.isEmpty { try archive.save(bodies) }
+        try pool.write { db in
+            for r in rows { try db.execute(sql: "UPDATE events SET kept = 1 WHERE id = ?", arguments: [r.row.id]) }
+        }
+        return rows.count
+    }
+
+    /// Whether `o` is `e` or the row a fork copied it from.
+    private static let sameEvent = "o.ts = e.ts AND o.kind = e.kind AND o.call_id IS e.call_id AND o.preview = e.preview AND o.result = e.result"
+
+    /// The full record: from the agent's file while it exists, then from the saved copy.
+    public func detail(_ e: EventRow) -> EventDetail {
+        var d = EventDetail.load(e)
+        guard !d.isComplete else { return d }
+        let original = try? pool.read {
+            try Row.fetchOne($0, sql: """
+                SELECT o.id, o.ts FROM events e JOIN events o ON \(Self.sameEvent)
+                WHERE e.id = ? AND (o.copied = 0 OR o.id = e.id) ORDER BY o.copied, o.id != e.id LIMIT 1
+                """, arguments: [e.id])
+        }
+        let saved = original.flatMap { archive.body(event: $0["id"], ts: $0["ts"]) }
+        if let t = saved?.input { d.input = t } else if e.kind == .tool { d.input = EventDetail.readable(e.preview) }
+        if let t = saved?.output { d.output = t }
+        d.isComplete = (saved?.input != nil || !Writer.isClipped(e.preview)) && (saved?.output != nil || !Writer.isClipped(e.result))
+        return d
+    }
+
+    /// Removes every saved copy and stops saving more. Agents' own files and the previews stay.
+    public func deleteFullText() throws {
+        // Waits for a save already under way, so nothing is written back afterwards.
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        savesFullText = false
+        try archive.removeAll()
+        try pool.write { try $0.execute(sql: "UPDATE events SET kept = 0") }
+    }
+}

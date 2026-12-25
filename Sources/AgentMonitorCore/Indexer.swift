@@ -1,0 +1,142 @@
+import Foundation
+import GRDB
+
+/// Brings the store up to date with every agent's transcript files.
+public final class Indexer: @unchecked Sendable {
+    public struct Progress: Sendable, Equatable {
+        public var bytesLeft: Int64 = 0
+        public var filesLeft = 0
+        public var changed = false
+        /// Files that could not be read this pass, by path.
+        public var failures: [String: String] = [:]
+        public init() {}
+    }
+
+    private let store: Store
+    private let rescan: Double
+    private let adapters: [any TranscriptAdapter]
+    private var sources: [(file: SourceFile, adapter: any TranscriptAdapter)] = []
+    private var listed = -Double.infinity
+    private var known: [String: (offset: Int64, state: FileState)] = [:]
+
+    public convenience init(store: Store) {
+        self.init(store: store, adapters: [ClaudeAdapter(), GrokAdapter(), AntigravityAdapter()], rescan: 10)
+    }
+
+    init(store: Store, adapters: [any TranscriptAdapter], rescan: Double = 0) {
+        self.rescan = rescan
+        self.store = store
+        self.adapters = adapters
+    }
+
+    private static func size(_ path: String) -> Int64? {
+        var st = stat()
+        return stat(path, &st) == 0 ? Int64(st.st_size) : nil
+    }
+
+    /// One pass. Call from a single queue. Oldest files go first, so history shared
+    /// with a fork is credited to the session it came from.
+    @discardableResult
+    public func update(
+        budget: Int = .max, onProgress: ((Progress) -> Void)? = nil
+    ) throws -> Progress {
+        var work: [(file: SourceFile, adapter: any TranscriptAdapter, size: Int64, born: Double)] = []
+        // New files are looked for every ten seconds; known ones are checked every pass.
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - listed >= rescan {
+            listed = now
+            sources = adapters.flatMap { a in a.discover().map { ($0, a) } }
+        }
+        for (f, adapter) in sources {
+            var st = stat()
+            guard stat(f.path, &st) == 0 else { continue }
+            work.append((f, adapter, Int64(st.st_size), Double(st.st_birthtimespec.tv_sec) + Double(st.st_birthtimespec.tv_nsec) / 1e9))
+        }
+        work.sort { $0.born < $1.born }
+
+        var progress = Progress()
+        var pending: [(file: SourceFile, adapter: any TranscriptAdapter, size: Int64)] = []
+        for w in work {
+            let entry = try load(w.file.path)
+            if entry.offset > w.size { try reset(w.file) }
+            let offset = known[w.file.path]!.offset
+            if w.size > offset {
+                pending.append((w.file, w.adapter, w.size))
+                progress.bytesLeft += w.size - offset
+            }
+        }
+        progress.filesLeft = pending.count
+        onProgress?(progress)
+
+        var spent = 0
+        for p in pending {
+            var done = false
+            while !done {
+                let before = known[p.file.path]!.offset
+                do {
+                    done = try step(p.file, adapter: p.adapter)
+                } catch {
+                    progress.failures[p.file.path] = String(describing: error)
+                    done = true
+                }
+                let read = known[p.file.path]!.offset - before
+                if read > 0 { progress.changed = true }
+                progress.bytesLeft = max(0, progress.bytesLeft - read)
+                spent += Int(read)
+                onProgress?(progress)
+                if spent >= budget { return progress }
+            }
+            progress.filesLeft -= 1
+        }
+        return progress
+    }
+
+    private func load(_ path: String) throws -> (offset: Int64, state: FileState) {
+        if let k = known[path] { return k }
+        let row = try store.pool.read {
+            try Row.fetchOne($0, sql: "SELECT offset, state FROM files WHERE path = ?", arguments: [path])
+        }
+        var entry: (Int64, FileState) = (0, FileState())
+        if let row, let s = try? JSONDecoder().decode(FileState.self, from: row["state"] as Data) {
+            entry = (row["offset"], s)
+        }
+        known[path] = entry
+        return entry
+    }
+
+    /// The file got shorter, so it was rewritten: forget its rows and read it again.
+    private func reset(_ f: SourceFile) throws {
+        let saved = try store.pool.read { try Int64.fetchAll($0, sql: "SELECT id FROM events WHERE path = ?", arguments: [f.path]) }
+        try store.archive.remove(events: saved)
+        try store.pool.write { db in
+            try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
+            try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
+            try db.execute(sql: "DELETE FROM files WHERE path = ?", arguments: [f.path])
+        }
+        known[f.path] = (0, FileState())
+    }
+
+    /// Reads one slice. Rows, state and offset commit together, so stopping midway
+    /// never loses or repeats a line. Returns true at the end of the file.
+    private func step(_ f: SourceFile, adapter: any TranscriptAdapter) throws -> Bool {
+        let start = known[f.path]!.offset
+        var state = known[f.path]!.state
+        let next = try store.pool.write { db -> Int64 in
+            let out = Writer(db: db, file: f)
+            let next = try LineScanner.scan(path: f.path, from: start, budget: 32 << 20) { line in
+                guard !adapter.skips(line), let o = line.json() else { return }
+                try adapter.parse(o, line: line, state: &state, out: out)
+            }
+            if next > start {
+                adapter.finish(f, state: &state)
+                try out.save(state)
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)",
+                    arguments: [f.path, next, try JSONEncoder().encode(state)])
+            }
+            return next
+        }
+        known[f.path] = (next, state)
+        return next == start || next >= (Self.size(f.path) ?? 0)
+    }
+}

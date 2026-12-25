@@ -1,0 +1,157 @@
+import AgentMonitorCore
+import AppKit
+import SwiftUI
+
+/// Development aid: with AGENTMON_SNAPSHOT set to a folder, saves an image of each
+/// page and session section, and one on-device answer, then quits. Does nothing otherwise.
+@MainActor enum Snapshot {
+    static func runIfAsked(nav: Navigation, model: AppModel, extensions x: ExtensionsModel) async {
+        guard let dir = ProcessInfo.processInfo.environment["AGENTMON_SNAPSHOT"] else { return }
+        if ProcessInfo.processInfo.environment["AGENTMON_DARK"] != nil { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        try? await Task.sleep(for: .seconds(6))
+        // AGENTMON_SIZE=1728x1080 sets the window size.
+        let wanted = (ProcessInfo.processInfo.environment["AGENTMON_SIZE"] ?? "1500x1500").split(separator: "x").compactMap { Double($0) }
+        let size = wanted.count == 2 ? NSSize(width: wanted[0], height: wanted[1]) : NSSize(width: 1500, height: 1500)
+        NSApp.windows.first { $0.title == "Agent Monitor" }?.setFrame(NSRect(origin: .zero, size: size), display: true)
+        for page in Page.allCases where page != .sessions {
+            nav.page = page
+            await save(dir, page.rawValue)
+        }
+        for c in ExtensionInventory.clients {
+            x.selection = .agent(c)
+            await save(dir, "Extensions-\(c.name)")
+        }
+        // AGENTMON_MARKET=owner/repo also looks inside a marketplace.
+        if let m = ProcessInfo.processInfo.environment["AGENTMON_MARKET"] {
+            do { try await x.addMarketplace(m) } catch { print(error.localizedDescription) }
+            await save(dir, "Extensions-marketplace")
+            if case .marketplace(let id) = x.selection, let market = x.marketplaces.first(where: { $0.id == id }), let p = x.catalogs[id]?.plugins.first {
+                await sheet(dir, "Sheet-install", InstallSheet(plugin: p, market: market).environment(x))
+                // Only in a throwaway home folder: goes through a whole install and removal.
+                if ProcessInfo.processInfo.environment["AGENTMON_HOME"] != nil {
+                    var log: [String] = []
+                    log.append("install \(await x.install(p, from: market, to: Marketplaces.installable)): \(x.notice?.text ?? "")")
+                    log.append("installed in \(Marketplaces.installable.filter { x.isInstalled(p, from: x.marketplaces.first { $0.id == id }!, in: $0) }.map(\.name))")
+                    await save(dir, "Extensions-installed")
+                    for c in [AgentClient.claudeCode, .grokCLI, .antigravity] {
+                        guard let e = x.items[c]?.first(where: { $0.name == p.name }) else { continue }
+                        await x.setEnabled(e, false)
+                        log.append("\(c.name) on: \(String(describing: x.items[c]?.first { $0.id == e.id }?.enabled)) \(x.notice?.text ?? "")")
+                        await x.remove(e)
+                        log.append("\(c.name) left: \(x.items[c]?.filter { $0.name == p.name }.count ?? -1) \(x.notice?.text ?? "")")
+                    }
+                    try? log.joined(separator: "\n").write(toFile: "\(dir)/flow.txt", atomically: true, encoding: .utf8)
+                }
+            }
+            await sheet(dir, "Sheet-server", AddServerSheet(first: .grokCLI).environment(x))
+            if let e = x.items[.claudeCode]?.first(where: { $0.actions.contains(.configure) }) { await sheet(dir, "Sheet-configure", ConfigureSheet(item: e).environment(x)) }
+        }
+        nav.page = .dashboard
+        nav.paletteShown = true
+        await save(dir, "Palette")
+        nav.paletteShown = false
+        await sheet(dir, "Palette-search", CommandPalette(query: "se").environment(model).environment(nav).environment(x).frame(width: 760, height: 620))
+        await sheet(dir, "Settings", SettingsView().environment(model))
+        await pressKeys(dir, nav)
+        nav.page = .sessions
+        nav.showsBoard = true
+        await save(dir, "Board")
+        nav.showsBoard = false
+        await sheet(dir, "Launch", LaunchSheet().environment(model))
+        if let e = x.items[.claudeCode]?.first(where: { $0.kind == .memory && $0.name == "MEMORY.md" }) { await sheet(dir, "Edit", TextFileSheet(item: e).environment(x)) }
+        await sheet(dir, "Preferences", PreferencesPanel().environment(x).padding(20).frame(width: 760))
+        await sheet(dir, "Memory", AgentExtensionsView(client: .claudeCode, kind: .memory).environment(x).frame(width: 900, height: 700))
+        UserDefaults.standard.set(true, forKey: "toolsShowOrder")
+        nav.page = .tools
+        await save(dir, "Tools-order")
+        nav.page = .sessions
+        // AGENTMON_SESSION chooses the session to capture.
+        if let s = ProcessInfo.processInfo.environment["AGENTMON_SESSION"] { nav.session = s }
+        for tab in SessionDetail.Tab.allCases {
+            UserDefaults.standard.set(tab.rawValue, forKey: "sessionTab")
+            await save(dir, "Session-\(tab.rawValue)")
+        }
+        var report = "available: \(OnDevice.unavailable ?? "yes")\n"
+        let brief = Brief.overall(
+            sessions: model.sessions, today: model.today, billing: model.todayBilling, tools: [], failures: [], models: [],
+            cpu: model.now.cpu, memory: UInt64(model.now.memory))
+        let start = Date()
+        var answer = ""
+        do {
+            for try await t in OnDevice.answer(
+                instructions: "Answer in one to three plain sentences using only the facts given.",
+                prompt: "Facts:\n\(brief)\n\nQuestion: Which open session has cost the most, and how many sessions are waiting for me?")
+            { answer = t }
+        } catch { answer = OnDevice.explain(error) }
+        report += "\(brief)\n\nanswer in \(Date().timeIntervalSince(start)) s: \(answer)\n"
+        try? report.write(toFile: "\(dir)/ask.txt", atomically: true, encoding: .utf8)
+        NSApp.terminate(nil)
+    }
+
+    /// Uses the palette through the window's own key handling, as a person would.
+    private static func pressKeys(_ dir: String, _ nav: Navigation) async {
+        guard let w = NSApp.windows.first(where: { $0.title == "Agent Monitor" }) else { return }
+        func press(_ s: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = []) async {
+            guard let e = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)
+            else { return }
+            if flags.contains(.command) { _ = w.performKeyEquivalent(with: e) } else { w.sendEvent(e) }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        var log: [String] = []
+        w.makeKeyAndOrderFront(nil)
+        nav.page = .dashboard
+        await press("k", code: 40, .command)
+        log.append("command-K opens it: \(nav.paletteShown)")
+        if !nav.paletteShown { nav.paletteShown = true; try? await Task.sleep(for: .seconds(1)) }
+        for c in "usage" { await press(String(c)) }
+        await press("\r", code: 36)
+        log.append("typing usage and Return: \(nav.page.rawValue), open \(nav.paletteShown)")
+        nav.paletteShown = true
+        try? await Task.sleep(for: .seconds(1))
+        for c in "board" { await press(String(c)) }
+        await press("\u{F701}", code: 125, [.function, .numericPad])
+        await press("\u{F700}", code: 126, [.function, .numericPad])
+        await press("\r", code: 36)
+        log.append("typing board, Down, Up, Return: \(nav.page.rawValue), board \(nav.showsBoard)")
+        nav.paletteShown = true
+        try? await Task.sleep(for: .seconds(1))
+        await press("\u{1B}", code: 53)
+        log.append("Escape closes it: \(!nav.paletteShown)")
+        try? log.joined(separator: "\n").write(toFile: "\(dir)/keys.txt", atomically: true, encoding: .utf8)
+    }
+
+    private static func sheet(_ dir: String, _ name: String, _ view: some View) async {
+        let w = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        w.orderFront(nil)
+        try? await Task.sleep(for: .seconds(3))
+        w.setContentSize(w.contentView!.fittingSize)
+        try? await Task.sleep(for: .milliseconds(300))
+        if let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        w.close()
+    }
+
+    private static func save(_ dir: String, _ name: String) async {
+        try? await Task.sleep(for: .seconds(2))
+        guard let view = NSApp.windows.first(where: { $0.title == "Agent Monitor" })?.contentView?.superview,
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { return }
+        if name == Page.dashboard.rawValue {
+            var found: [String] = []
+            func walk(_ v: NSView) {
+                if let s = v as? NSScrollView, let d = s.documentView { found.append("content \(Int(d.frame.height)), visible \(Int(s.contentSize.height - s.contentInsets.top - s.contentInsets.bottom))") }
+                v.subviews.forEach(walk)
+            }
+            walk(view)
+            try? found.joined(separator: "\n").write(toFile: "\(dir)/scroll.txt", atomically: true, encoding: .utf8)
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+    }
+}

@@ -1,0 +1,174 @@
+import Foundation
+import GRDB
+
+/// A transcript file found on disk. `agent` is empty for the main thread.
+struct SourceFile {
+    var client: AgentClient
+    var path: String
+    var nativeID: String
+    var agent = ""
+    var agentType = ""
+    var agentDescription = ""
+    var session: String { "\(client.rawValue):\(nativeID)" }
+}
+
+/// Writes parsed records inside the same transaction that advances the file offset.
+struct Writer {
+    let db: Database
+    let file: SourceFile
+
+    static func clip(_ s: String, _ max: Int = 1500) -> String {
+        s.utf8.count <= max ? s : String(s.prefix(max)) + "…"
+    }
+
+    static func isClipped(_ s: String) -> Bool { s.utf8.count > 1500 && s.hasSuffix("…") }
+
+    func event(
+        _ kind: EventKind, ts: Double, title: String, preview: String = "", tool: String = "",
+        callID: String? = nil, status: String = "", durationMS: Int? = nil, line: LineScanner.Line
+    ) throws {
+        // The same call can be announced twice; keep the first row and fill in its text.
+        // A forked session starts with a copy of its parent's rows, timestamps included.
+        try db.cachedStatement(
+            sql: """
+                INSERT INTO events(session, agent, ts, kind, tool, call_id, title, preview, status, duration_ms, path, off, len, copied)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,
+                  EXISTS(SELECT 1 FROM events WHERE ts = ?3 AND kind = ?4 AND call_id IS ?6 AND session != ?1))
+                ON CONFLICT(session, call_id) WHERE call_id IS NOT NULL DO UPDATE SET
+                  title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END,
+                  preview = CASE WHEN length(excluded.preview) > length(preview) THEN excluded.preview ELSE preview END,
+                  kept = 0, tool = CASE WHEN tool = '' THEN excluded.tool ELSE tool END,
+                  ts = MAX(ts, excluded.ts)
+                """
+        ).execute(arguments: [
+            file.session, file.agent, ts, kind.rawValue, tool, callID, Self.clip(title, 300),
+            Self.clip(preview), status, durationMS, file.path, line.offset, line.length,
+        ])
+    }
+
+    func finish(
+        callID: String, ts: Double, error: Bool, result: String, decision: String = "",
+        line: LineScanner.Line
+    ) throws {
+        try db.cachedStatement(
+            sql: """
+                UPDATE events SET status = ?, result = ?, decision = ?, roff = ?, rlen = ?, kept = 0,
+                  duration_ms = MAX(0, CAST((? - ts) * 1000 AS INTEGER))
+                WHERE session = ? AND call_id = ? AND status = 'running'
+                """
+        ).execute(arguments: [
+            error ? "error" : "ok", Self.clip(result), decision, line.offset, line.length, ts,
+            file.session, callID,
+        ])
+    }
+
+    func usage(
+        id: String, ts: Double, model: String, input: Int, write: Int, read: Int, output: Int,
+        thinking: Int, cost: Double?
+    ) throws {
+        // Streaming repeats a message's usage on several rows, and forked sessions
+        // copy old rows, so each message counts once, for the oldest session that has it.
+        try db.cachedStatement(
+            sql: """
+                INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(client, msg_id) DO UPDATE SET
+                  output = excluded.output, thinking = excluded.thinking, cost = excluded.cost
+                WHERE excluded.output >= output
+                """
+        ).execute(arguments: [
+            file.client.rawValue, id, file.session, file.agent, file.path, ts, model, input, write,
+            read, output, thinking, cost,
+        ])
+    }
+
+    func save(_ s: FileState) throws {
+        guard s.last > 0 else { return }
+        if !file.agent.isEmpty {
+            try db.execute(
+                sql: """
+                    INSERT INTO agents VALUES (?,?,?,?,?,?,?) ON CONFLICT(session, id) DO UPDATE SET
+                    type = excluded.type, description = excluded.description,
+                    model = excluded.model, started = excluded.started, last = excluded.last
+                    """,
+                arguments: [
+                    file.session, file.agent, file.agentType, file.agentDescription, s.model,
+                    s.started, s.last,
+                ])
+            return
+        }
+        try db.execute(
+            sql: """
+                INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+            arguments: [
+                file.session, file.client.rawValue, file.nativeID,
+                s.title.isEmpty ? "Untitled session" : Self.clip(s.title, 200), s.cwd, s.model,
+                s.branch, s.version, s.entrypoint, s.permissionMode, s.effort, s.started, s.last,
+                s.contextTokens, s.contextWindow, s.compactions, try JSONEncoder().encode(s.ledger),
+            ])
+    }
+}
+
+// MARK: Untyped JSON helpers
+
+typealias JSON = [String: Any]
+
+extension Dictionary where Key == String, Value == Any {
+    func str(_ k: String) -> String { self[k] as? String ?? "" }
+    func int(_ k: String) -> Int { (self[k] as? NSNumber)?.intValue ?? 0 }
+    func bool(_ k: String) -> Bool { (self[k] as? NSNumber)?.boolValue ?? false }
+    func obj(_ k: String) -> JSON { self[k] as? JSON ?? [:] }
+    func list(_ k: String) -> [JSON] { self[k] as? [JSON] ?? [] }
+}
+
+enum Parse {
+    static func date(_ s: String) -> Double? {
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: s.contains("."))
+        return (try? style.parse(s))?.timeIntervalSince1970
+    }
+
+    static func text(_ any: Any?) -> String {
+        if let s = any as? String { return s }
+        if let blocks = any as? [JSON] {
+            return blocks.map { b in
+                switch b.str("type") {
+                case "text": b.str("text")
+                case "image": "[image]"
+                case "content": text([b.obj("content")])
+                default: b["text"] as? String ?? (b.str("type").isEmpty ? "" : "[\(b.str("type"))]")
+                }
+            }.joined(separator: "\n")
+        }
+        if let any, !(any is NSNull), JSONSerialization.isValidJSONObject(any) { return compact(any) }
+        return ""
+    }
+
+    static func compact(_ any: Any) -> String {
+        guard JSONSerialization.isValidJSONObject(any),
+            let d = try? JSONSerialization.data(
+                withJSONObject: any, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return "" }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    static func size(_ any: Any) -> Int {
+        guard JSONSerialization.isValidJSONObject(any) else { return (any as? String)?.utf8.count ?? 0 }
+        return (try? JSONSerialization.data(withJSONObject: any).count) ?? 0
+    }
+
+    /// The one argument that says what a call is about.
+    static func toolTitle(_ input: JSON) -> String {
+        let keys = [
+            "description", "command", "CommandLine", "file_path", "target_file", "AbsolutePath", "path",
+            "pattern", "query", "url", "Url", "skill", "prompt", "toolSummary",
+        ]
+        for k in keys {
+            if let v = input[k] as? String, !v.isEmpty { return oneLine(v) }
+        }
+        return input.values.compactMap { $0 as? String }.first { !$0.isEmpty }.map(oneLine) ?? ""
+    }
+
+    static func oneLine(_ s: String) -> String {
+        s.prefix(400).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+    }
+}

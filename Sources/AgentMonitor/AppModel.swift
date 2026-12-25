@@ -1,0 +1,279 @@
+import AgentMonitorCore
+import SwiftUI
+
+/// Owns the background work. Indexing and sampling run on their own queues;
+/// views read the published values and query the store for anything deeper.
+@MainActor @Observable final class AppModel {
+    private(set) var sessions: [SessionRow] = []
+    private(set) var processes: [AgentProcess] = []
+    private(set) var today = Store.Totals()
+    private(set) var todayBilling = BillingSplit()
+    private(set) var account: ClaudeAccount?
+    /// The last hour, one point every ten seconds.
+    private(set) var recent: [ResourceSample] = []
+    /// The last five minutes for each agent application.
+    private(set) var byClient: [AgentClient: [ResourceSample]] = [:]
+    private(set) var now = ResourceSample(ts: .now, cpu: 0, memory: 0, watts: 0)
+    private(set) var progress = Indexer.Progress()
+    private(set) var error: String?
+    private(set) var alertError: String?
+    /// Goes up whenever new transcript rows are stored, so views know to query again.
+    private(set) var revision = 0
+
+    /// The model that holds each colour position, saved so colours survive a restart.
+    private(set) var colorSlots = UserDefaults.standard.stringArray(forKey: "modelColors") ?? []
+
+    /// Goes up when an alert fires or is marked as seen, so the history list reloads.
+    private(set) var alertsChanged = 0
+    private(set) var unseenAlerts = 0
+    /// The last seven days, checked once a minute.
+    private(set) var health: [HealthCheck] = []
+
+    var keepsConversations = UserDefaults.standard.object(forKey: "keepsConversations") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(keepsConversations, forKey: "keepsConversations") }
+    }
+    private(set) var isSavingConversations = false
+    /// True once every agent file has been read to its end.
+    @ObservationIgnored private var historyIsCurrent = false
+    var alertSettings = AppModel.savedAlertSettings() {
+        didSet {
+            guard let d = try? JSONEncoder().encode(alertSettings) else { return }
+            UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "alertSettings")
+        }
+    }
+    @ObservationIgnored private var engine = AlertEngine()
+
+    let store: Store?
+    private var started = false
+    private var base: [SessionRow] = []
+
+    @ObservationIgnored let alerts = Alerts()
+    @ObservationIgnored private var listener: HookListener?
+    @ObservationIgnored private var requests: [String: AttentionRequest] = [:]
+
+    /// Open sessions, those waiting for an answer first.
+    var live: [SessionRow] {
+        let open = sessions.filter { $0.status != .ended }
+        return open.filter { $0.status == .needsYou } + open.filter { $0.status != .needsYou }
+    }
+
+    init() {
+        do {
+            let custom = ProcessInfo.processInfo.environment["AGENTMON_DB"].map { URL(fileURLWithPath: $0) }
+            store = try Store(url: custom ?? Store.defaultURL)
+        } catch {
+            store = nil
+            self.error = "The history database could not be opened: \(error.localizedDescription)"
+        }
+    }
+
+    /// A run against another database must not notify, listen, or save anything for the real app.
+    nonisolated static let isTestRun = ProcessInfo.processInfo.environment["AGENTMON_DB"] != nil
+
+    private static func savedAlertSettings() -> AlertSettings {
+        UserDefaults.standard.string(forKey: "alertSettings")
+            .flatMap { try? JSONDecoder().decode(AlertSettings.self, from: Data($0.utf8)) } ?? AlertSettings()
+    }
+
+    private func fire(_ fired: [FiredAlert]) async {
+        guard !fired.isEmpty else { return }
+        fired.forEach(alerts.post)
+        _ = await query { try $0.record(fired) }
+        await alertsDidChange()
+    }
+
+    private func alertsDidChange() async {
+        unseenAlerts = await query { try $0.unseenAlerts() } ?? 0
+        alertsChanged += 1
+    }
+
+    /// Marks one alert as seen, or all of them.
+    func markSeen(_ a: FiredAlert? = nil) async {
+        if let a, a.row == nil { return }
+        _ = await query { try $0.markSeen(row: a?.row) }
+        await alertsDidChange()
+    }
+
+    /// Returns what went wrong, if anything. Saving is turned off first, or the copies would come back.
+    func deleteConversations() async -> String? {
+        guard let store else { return nil }
+        keepsConversations = false
+        do { try await offMainThrowing { try store.deleteFullText() } } catch {
+            return "The saved copies could not be deleted: \(error.localizedDescription)"
+        }
+        return nil
+    }
+
+    func run() async {
+        guard !started, let store else { return }
+        started = true
+        account = await offMain { ClaudeAccount.current() }
+        let planSince = account?.assumedFrom
+        base = await offMain { (try? store.sessions(planSince: planSince)) ?? [] }
+        assignColors(await offMain { (try? store.models()) ?? [] })
+        recent = await offMain { (try? store.samples(key: "all", since: .now.addingTimeInterval(-3600))) ?? [] }
+        engine = AlertEngine(lastFired: await offMain { (try? store.lastFired()) ?? [:] })
+        await alertsDidChange()
+        alerts.start()
+        listen()
+        byClient = await offMain {
+            Dictionary(uniqueKeysWithValues: AgentClient.allCases.compactMap { c in
+                let past = (try? store.samples(key: "client:\(c.rawValue)", since: .now.addingTimeInterval(-300))) ?? []
+                return past.isEmpty ? nil : (c, past)
+            })
+        }
+        Task { await indexLoop(store) }
+        await sampleLoop(store)
+    }
+
+    private func assignColors(_ uses: [ModelUse]) {
+        let slots = ColorSlots.assign(existing: colorSlots, uses: uses, count: Palette.series.count)
+        guard slots != colorSlots, !uses.isEmpty else { return }
+        colorSlots = slots
+        if !AppModel.isTestRun { UserDefaults.standard.set(slots, forKey: "modelColors") }
+    }
+
+    private func listen() {
+        // A run against a test database leaves the real app's socket alone.
+        guard !AppModel.isTestRun else { return }
+        do {
+            listener = try HookListener { request in
+                Task { @MainActor [weak self] in await self?.received(request) }
+            }
+        } catch {
+            alertError = "Approval alerts are off: \(error.localizedDescription)"
+        }
+    }
+
+    private func received(_ r: AttentionRequest) async {
+        requests[r.session] = r
+        let call = await query { try $0.unansweredCall(session: r.session) } ?? nil
+        let title = sessions.first { $0.id == r.session }?.title ?? "Claude Code"
+        guard alertSettings.enabled.contains(.needsYou) else { return }
+        let body = [r.message, call ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        await fire([FiredAlert(ts: r.at, kind: .needsYou, key: r.session, session: r.session, title: title, body: body)])
+    }
+
+    private func indexLoop(_ store: Store) async {
+        let indexer = Indexer(store: store)
+        while !Task.isCancelled {
+            do {
+                let p = try await offMainThrowing { try indexer.update(budget: 256 << 20) }
+                progress = p
+                error = p.failures.first.map { "Could not read \(($0.key as NSString).lastPathComponent): \($0.value)" }
+                if p.changed {
+                    let planSince = account?.assumedFrom
+                    base = try await offMainThrowing { try store.sessions(planSince: planSince) }
+                    assignColors(try await offMainThrowing { try store.models() })
+                    revision += 1
+                }
+                if p.bytesLeft > 0 { continue }
+                historyIsCurrent = true
+                if keepsConversations {
+                    // In small steps, so new activity is still picked up while old text is saved.
+                    store.setSavesFullText(true)
+                    let looked = try await offMainThrowing { try store.saveFullText() }
+                    isSavingConversations = looked == 400
+                    if isSavingConversations { continue }
+                } else { isSavingConversations = false }
+            } catch {
+                self.error = "Reading agent history failed: \(error.localizedDescription)"
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    private func sampleLoop(_ store: Store) async {
+        let sampler = ProcessSampler()
+        let watcher = BillingWatcher()
+        _ = await offMain { sampler.sample() }
+        var tick = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            let base = self.base
+            let requests = self.requests
+            let record = tick % 5 == 0
+            let prune = tick % 1800 == 0
+            if tick % 30 == 0 { account = await offMain { ClaudeAccount.current() } }
+            let account = self.account
+            let result = await offMain {
+                let answered = requests.values.filter { (try? store.hasProgress(session: $0.session, since: $0.at)) == true }
+                let waiting = Set(requests.keys).subtracting(answered.map(\.session))
+                let joined = Live.join(sessions: base, processes: sampler.sample(), waiting: waiting)
+                let now = Date()
+                if record {
+                    var values: [String: (cpu: Double, memory: Double, watts: Double)] = [:]
+                    values["all"] = joined.processes.reduce((0, 0, 0)) {
+                        ($0.0 + $1.cpu, $0.1 + Double($1.memory), $0.2 + $1.watts)
+                    }
+                    for s in joined.sessions where s.pid != nil {
+                        values[s.id] = (s.cpu, Double(s.memory), s.watts)
+                    }
+                    for (c, ps) in Dictionary(grouping: joined.processes, by: \.client) {
+                        values["client:\(c.rawValue)"] = ps.reduce((0, 0, 0)) { ($0.0 + $1.cpu, $0.1 + Double($1.memory), $0.2 + $1.watts) }
+                    }
+                    try? store.record(ts: now, values: values)
+                }
+                if prune { try? store.pruneSamples(olderThan: now.addingTimeInterval(-14 * 86400)) }
+                let learned = record && watcher.observe(sessions: joined.sessions, processes: joined.processes, account: account, store: store)
+                let day = Calendar.current.startOfDay(for: now)
+                let failures = (try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow))) ?? [:]
+                return (joined, answered, try? store.totals(since: day), try? store.billing(since: day, planSince: account?.assumedFrom), learned, failures)
+            }
+            tick += 1
+            sessions = result.0.sessions
+            for r in result.1 where self.requests[r.session] == r {
+                self.requests[r.session] = nil
+                alerts.clearNeedsYou(r.session)
+                _ = await query { try $0.markAnswered(session: r.session) }
+                await alertsDidChange()
+            }
+            processes = result.0.processes
+            if let t = result.2 { today = t }
+            if let b = result.3 { todayBilling = b }
+            if result.4 {
+                self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
+                revision += 1
+            }
+            let readings = AlertEngine.readings(
+                sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
+                failures: result.5, historyIsCurrent: historyIsCurrent)
+            await fire(engine.evaluate(readings, settings: alertSettings))
+            if tick % 30 == 2 {
+                let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
+                health = Health.checks(f, open: live, unseen: unseenAlerts)
+            }
+            now = ResourceSample(
+                ts: .now, cpu: processes.reduce(0) { $0 + $1.cpu },
+                memory: processes.reduce(0) { $0 + Double($1.memory) }, watts: processes.reduce(0) { $0 + $1.watts })
+            if record {
+                let cutoff = Date.now.addingTimeInterval(-3600)
+                recent.append(now)
+                recent.removeAll { $0.ts < cutoff }
+                let groups = Dictionary(grouping: processes, by: \.client)
+                for c in AgentClient.allCases {
+                    // An agent that is not running has no reading, which is different from zero.
+                    if let ps = groups[c] {
+                        byClient[c, default: []].append(ResourceSample(
+                            ts: now.ts, cpu: ps.reduce(0) { $0 + $1.cpu }, memory: ps.reduce(0) { $0 + Double($1.memory) },
+                            watts: ps.reduce(0) { $0 + $1.watts }))
+                        byClient[c]?.removeAll { $0.ts < now.ts.addingTimeInterval(-300) }
+                    } else { byClient[c] = nil }
+                }
+            }
+        }
+    }
+
+    /// Runs a store query off the main thread; nil on failure.
+    func query<T: Sendable>(_ work: @escaping @Sendable (Store) throws -> T) async -> T? {
+        guard let store else { return nil }
+        return await offMain { try? work(store) }
+    }
+}
+
+func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await Task.detached(priority: .utility, operation: work).value
+}
+func offMainThrowing<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    try await Task.detached(priority: .utility, operation: work).value
+}
