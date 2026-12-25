@@ -52,7 +52,7 @@ public enum Live {
         for p in roots where owner[p.pid] == nil {
             guard
                 let i = sessions.indices.first(where: {
-                    sessions[$0].client == p.client && sessions[$0].pid == nil && !sessions[$0].cwd.isEmpty
+                    sessions[$0].client == p.client && sessions[$0].machine.isEmpty && sessions[$0].pid == nil && !sessions[$0].cwd.isEmpty
                         && sessions[$0].cwd == p.cwd && sessions[$0].last >= p.started
                 })
             else { continue }

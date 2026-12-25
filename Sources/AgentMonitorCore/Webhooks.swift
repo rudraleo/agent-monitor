@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import GRDB
 
 /// A place outside this Mac that alerts are sent to. Its address is a secret, since
 /// anyone who has it can post there, so it is kept in the Keychain and never here.
@@ -34,6 +36,8 @@ public struct Webhook: Codable, Identifiable, Hashable, Sendable {
     /// Session names are often the first words of a prompt, so they are left out unless asked for.
     public var includesNames = false
     public var isOn = true
+    /// Whether messages are signed. Optional so that webhooks saved before this existed still load.
+    public var signs: Bool?
     public init() {}
 
     /// Checks what someone typed. Only this Mac itself may be reached without encryption.
@@ -131,11 +135,26 @@ public struct WebhookSender: Sendable {
         return URLSession(configuration: c)
     }()
 
-    public func send(_ m: WebhookMessage, to address: URL, as service: Webhook.Service) async throws {
-        let request = try m.request(service, address)
+    /// Lets the receiver check that a message came from here and is recent: the signature is
+    /// HMAC-SHA256 over the timestamp, a full stop and the body.
+    static func sign(_ r: inout URLRequest, with secret: String, at now: Date) {
+        let time = String(Int(now.timeIntervalSince1970))
+        let mac = HMAC<SHA256>.authenticationCode(for: Data((time + ".").utf8) + (r.httpBody ?? Data()), using: SymmetricKey(data: Data(secret.utf8)))
+        r.setValue(time, forHTTPHeaderField: "X-Agent-Monitor-Timestamp")
+        r.setValue("sha256=" + mac.map { String(format: "%02x", $0) }.joined(), forHTTPHeaderField: "X-Agent-Monitor-Signature")
+    }
+    public static func newSecret() -> String { SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() } }
+
+    /// `onAttempt` is told the number of each try as it starts.
+    public func send(_ m: WebhookMessage, to address: URL, as service: Webhook.Service, secret: String? = nil, onAttempt: (Int) -> Void = { _ in }) async throws {
+        var request = try m.request(service, address)
+        var tries = 0
         var left = waits[...]
         while true {
             let problem: ToolError
+            tries += 1
+            onAttempt(tries)
+            if let secret { Self.sign(&request, with: secret, at: .now) }
             var wait = left.first
             do {
                 let (_, response) = try await Self.session.data(for: request, delegate: NoRedirects())
@@ -169,25 +188,74 @@ public struct WebhookSecrets: Sendable {
     public init(service: String = "Agent Monitor webhook") { self.service = service }
 
     public func save(_ address: URL, for id: UUID) throws {
-        let a = try Webhook.address(address.absoluteString).absoluteString
+        try save(Webhook.address(address.absoluteString).absoluteString, account: id.uuidString)
+    }
+    public func save(signing secret: String, for id: UUID) throws {
+        guard secret.isWhole("[0-9a-f]{64}") else { throw ToolError("The signing key is not valid.") }
+        try save(secret, account: id.uuidString + "-signing")
+    }
+    public func signing(_ id: UUID) throws -> String {
+        guard let s = try value(id.uuidString + "-signing") else { throw ToolError("Its signing key could not be read from your Keychain. Turn signing off and on again to make a new one.") }
+        return s
+    }
+
+    private func save(_ a: String, account: String) throws {
         // Sent on standard input, because other programs can see a command's arguments.
-        let line = "add-generic-password -U -s \"\(service)\" -a \(id.uuidString) -w \"\(a)\"\n"
+        let line = "add-generic-password -U -s \"\(service)\" -a \(account) -w \"\(a)\"\n"
         _ = try Program.run("/usr/bin/security", ["-i"], home: AgentMonitorCore.home, stdin: Data(line.utf8), timeout: 60)
         // The tool reports success for the session even when a line in it failed.
-        guard try read(id) == address else { throw ToolError("The address could not be saved in your Keychain.") }
+        guard try value(account) == a else { throw ToolError("It could not be saved in your Keychain.") }
     }
 
     public func read(_ id: UUID) throws -> URL {
-        let r = try Program.run("/usr/bin/security", ["find-generic-password", "-s", service, "-a", id.uuidString, "-w"], home: AgentMonitorCore.home, timeout: 60)
-        guard r.status == 0, let u = try? Webhook.address(String(decoding: r.out, as: UTF8.self)) else {
+        guard let v = try value(id.uuidString), let u = try? Webhook.address(v) else {
             throw ToolError("Its address could not be read from your Keychain. Edit the webhook and paste the address again.")
         }
         return u
     }
+    private func value(_ account: String) throws -> String? {
+        let r = try Program.run("/usr/bin/security", ["find-generic-password", "-s", service, "-a", account, "-w"], home: AgentMonitorCore.home, timeout: 60)
+        return r.status == 0 ? String(decoding: r.out, as: UTF8.self).trimmingCharacters(in: .newlines) : nil
+    }
 
     public func delete(_ id: UUID) throws {
-        let r = try Program.run("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", id.uuidString], home: AgentMonitorCore.home, timeout: 60)
+        try delete(account: id.uuidString)
+        try delete(account: id.uuidString + "-signing")
+    }
+    private func delete(account: String) throws {
+        let r = try Program.run("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", account], home: AgentMonitorCore.home, timeout: 60)
         // 44 means there was nothing to delete.
         guard r.status == 0 || r.status == 44 else { throw ToolError("Its address could not be removed from your Keychain.") }
+    }
+}
+
+/// One message that was sent, or could not be.
+public struct Delivery: Identifiable, Sendable, Hashable {
+    public var id: Int64
+    public var at: Date
+    public var webhook: UUID
+    public var title: String
+    public var attempts: Int
+    public var problem: String?
+}
+
+extension Store {
+    /// Keeps the last thousand.
+    public func record(delivery title: String, to webhook: UUID, attempts: Int, problem: String?, at: Date = .now) throws {
+        try pool.write {
+            try $0.execute(
+                sql: "INSERT INTO deliveries(ts, webhook, title, attempts, problem) VALUES (?,?,?,?,?)",
+                arguments: [at.timeIntervalSince1970, webhook.uuidString, title, attempts, problem])
+            try $0.execute(sql: "DELETE FROM deliveries WHERE id <= (SELECT MAX(id) FROM deliveries) - 1000")
+        }
+    }
+    public func deliveries(limit: Int = 100) throws -> [Delivery] {
+        try pool.read {
+            try Row.fetchAll($0, sql: "SELECT * FROM deliveries ORDER BY id DESC LIMIT ?", arguments: [limit]).compactMap { r in
+                UUID(uuidString: r["webhook"]).map {
+                    Delivery(id: r["id"], at: Date(timeIntervalSince1970: r["ts"]), webhook: $0, title: r["title"], attempts: r["attempts"], problem: r["problem"])
+                }
+            }
+        }
     }
 }

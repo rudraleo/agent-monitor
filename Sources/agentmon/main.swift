@@ -1,12 +1,48 @@
 import AgentMonitorCore
 import Foundation
 
-// Headless check of the data layer. Prints totals and structure, never conversation text.
+// Answers questions about the history from the command line, and for agents over MCP.
 let args = CommandLine.arguments.dropFirst()
 let dbPath = ProcessInfo.processInfo.environment["AGENTMON_DB"].map { URL(fileURLWithPath: $0) }
+let command = args.first ?? "status"
+
+func fail(_ e: Error) -> Never {
+    FileHandle.standardError.write(Data((e.localizedDescription + "\n").utf8))
+    exit(1)
+}
+
+if command == "mcp" || Reports.all.contains(where: { $0.name == command }) {
+    do {
+        let history = try Store(reading: dbPath ?? Store.defaultURL)
+        if command == "mcp" {
+            let server = HistoryServer(store: history, includesText: args.contains("--with-text"))
+            while let line = readLine() {
+                if !line.isEmpty, let a = server.answer(Data(line.utf8)) { FileHandle.standardOutput.write(a + [10]) }
+            }
+            exit(0)
+        }
+        // The person at the keyboard can already read these files, so text is shown.
+        var options: [String: Any] = [:], rest = Array(args.dropFirst()), asJSON = false
+        while !rest.isEmpty {
+            let a = rest.removeFirst()
+            if a == "--json" { asJSON = true } else if a.hasPrefix("--"), !rest.isEmpty { options[String(a.dropFirst(2))] = rest.removeFirst() }
+            else { options[command == "conversation" ? "session" : "query"] = a }
+        }
+        let t = try Reports(store: history, includesText: true).run(command, options)
+        if asJSON { print(String(decoding: try t.json, as: UTF8.self)); exit(0) }
+        func cell(_ v: Any?) -> String { v == nil || v is NSNull ? "-" : String("\(v!)".replacingOccurrences(of: "\n", with: " ").prefix(60)) }
+        let widths = t.columns.map { c in max(c.count, t.rows.map { cell($0[c]).count }.max() ?? 0) }
+        func line(_ v: [String]) { print(zip(v, widths).map { $0.padding(toLength: $1, withPad: " ", startingAt: 0) }.joined(separator: "  ")) }
+        line(t.columns)
+        for r in t.rows { line(t.columns.map { cell(r[$0]) }) }
+        exit(0)
+    } catch { fail(error) }
+}
+
+// The rest are checks of the data layer, used while developing.
 let store = try Store(url: dbPath ?? Store.defaultURL)
 
-switch args.first ?? "status" {
+switch command {
 case "index":
     let t = Date()
     var lastPrint = Date.distantPast
@@ -69,5 +105,13 @@ case "extensions":
         }
     }
 default:
-    print("usage: agentmon [index|status|context|extensions [kind]|listen [socket]]")
+    print("""
+        Usage: agentmon <report> [--days 7] [--limit 25] [--json]
+
+        """ + Reports.all.map { "  \($0.name.padding(toLength: 14, withPad: " ", startingAt: 0))\($0.about)" }.joined(separator: "\n") + """
+
+          mcp           Lets an agent read these reports. Add --with-text to include conversations.
+
+        More options: sessions --sort cost, usage --by project, search "text", conversation <session id>
+        """)
 }

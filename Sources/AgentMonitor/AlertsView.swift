@@ -6,6 +6,8 @@ extension AlertKind {
     var label: String {
         switch self {
         case .needsYou: "Needs you"
+        case .waiting: "Waiting for you"
+        case .tokens: "Many tokens"
         case .stuck: "Stuck agent"
         case .failures: "Repeated failures"
         case .cpu: "High CPU"
@@ -17,6 +19,8 @@ extension AlertKind {
     var symbol: String {
         switch self {
         case .needsYou: "exclamationmark.bubble"
+        case .waiting: "clock.badge.questionmark"
+        case .tokens: "number"
         case .stuck: "hourglass"
         case .failures: "exclamationmark.triangle"
         case .cpu: "cpu"
@@ -28,7 +32,8 @@ extension AlertKind {
     var tint: Color {
         switch self {
         case .needsYou, .failures: Palette.critical
-        case .stuck: Palette.warning
+        case .stuck, .waiting: Palette.warning
+        case .tokens: Palette.tokens
         case .cpu: Palette.cpu
         case .memory: Palette.memory
         case .context: Palette.context
@@ -38,6 +43,8 @@ extension AlertKind {
     var explanation: String {
         switch self {
         case .needsYou: "Claude Code is waiting for a permission or an answer."
+        case .waiting: "It has been your turn in an open session for this long."
+        case .tokens: "One session has used this many tokens, cached ones included."
         case .stuck: "A Claude Code session is marked as working, but nothing has happened for this long and nothing it started is using the CPU."
         case .failures: "This many tool calls or API requests fail in one session within 10 minutes."
         case .cpu: "An agent and everything it started stay above this for 5 minutes. 100% is one core."
@@ -79,6 +86,8 @@ struct AlertsView: View {
                             Spacer()
                             switch k {
                             case .needsYou: EmptyView()
+                            case .waiting: limit(k, $model.alertSettings.waitingMinutes, unit: "min", step: 5, in: 1...1440)
+                            case .tokens: limit(k, $model.alertSettings.tokenMillions, unit: "M", step: 10, in: 1...100_000)
                             case .stuck: limit(k, $model.alertSettings.stuckMinutes, unit: "min", step: 5, in: 2...240)
                             case .failures: limit(k, $model.alertSettings.failureCount, unit: "", step: 1, in: 2...100)
                             case .cpu: limit(k, $model.alertSettings.cpuPercent, unit: "%", step: 50, in: 50...3200)

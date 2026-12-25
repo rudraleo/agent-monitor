@@ -68,7 +68,7 @@ public final class ProcessSampler: @unchecked Sendable {
                     if let f = found, f.1 != c { break }
                     found = (p, c)
                     // Two command-line agents of the same kind are separate sessions.
-                    if c == .claudeCode || c == .grokCLI { break }
+                    if c == .claudeCode || c == .grokCLI || c == .codex { break }
                 }
                 p = i.ppid
                 if p <= 1 { break }
@@ -139,6 +139,7 @@ public final class ProcessSampler: @unchecked Sendable {
         if path.contains("/Grok Build.app/") || path.contains("/Cursor.app/") { return .grokDesktop }
         if last == "grok" || comm == "grok" || comm == "grok-agents" { return .grokCLI }
         if path.contains("/Antigravity.app/") || last == "agy" || last == "antigravity" { return .antigravity }
+        if last == "codex" || comm == "codex" { return .codex }
         return nil
     }
 

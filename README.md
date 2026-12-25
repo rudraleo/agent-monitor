@@ -87,7 +87,36 @@ sent until you add one. Create an incoming webhook at the service, paste its add
 - **Failures:** a message is tried three times over about 35 seconds, then the Alerts page shows why it was not sent. Redirects are not followed.
 - **Other services** receive `event`, `title`, `message`, `text`, `time` and, when known, `agent`.
 
+### More rules
+
+"Waiting for you" and "Many tokens" are off until you turn them on. Both are told once: for each time a session stops, and for each session.
+**Deliveries** on the Alerts page lists every webhook message. A webhook to your own service can sign its messages: `X-Agent-Monitor-Signature` is
+`sha256=` and the HMAC-SHA256, with the webhook's key, of `X-Agent-Monitor-Timestamp`, a full stop and the body. Refuse old timestamps.
+
+## Asking from an agent or the command line
+
+`agentmon` is inside the app, in `Contents/MacOS`. Try `agentmon sessions --sort cost`, `agentmon usage --by day` or `agentmon search "text"`; `--json` is for scripts.
+`agentmon mcp` is a read-only MCP server with the same reports. Settings > Connect adds it to an agent. Session names and conversations are left out unless you
+include them (`--with-text`), because what an agent reads goes to its AI provider. If you move the app, add it again.
+
+`Scripts/vscode.sh` packs a sidebar for VS Code and editors built on it as `build/agent-monitor.vsix`.
+
+## Running Claude Code in the app
+
+**Run Here** in Start an Agent, and **Resume Here** on an ended session, open a window instead of the terminal. Claude Code asks this app before it does
+anything its permission mode does not already allow; each question is answered once, and there is no "always". It does not ask whether you trust the folder.
+Closing the window ends the conversation, which can be resumed.
+
+## Other computers
+
+Settings > Computers copies Claude Code, Grok CLI and Codex conversations from another computer with `rsync` over SSH, every three minutes. Only conversation files
+are copied, whole, into `~/Library/Application Support/AgentMonitor/machines`. It needs an SSH key that works without a password, and one earlier `ssh` connection.
+Status is estimated and there is no CPU, memory or "needs you" for them.
+
 ## Finding your way
+
+Leo, the lion in the corner, naps when nothing runs and tells you when something needs you. Command-B talks to it; right-click moves or hides it.
+Sounds are in Settings, and off to begin with.
 
 **Activity** has a map of the hours agents work and a health score. The score is the plain average of the parts listed under it.
 **Tools** can show what agents call just before and after a tool. A session's **Overview** shows its task list, and
@@ -104,7 +133,8 @@ The Sessions page can show a board with a column for each status.
 Agents do not record who pays for a request. For each running Claude Code session the app checks which sign-in variables
 exist (names only, never values), the Claude Code settings files, and the plan type in `~/.claude.json`, then saves
 "plan" or "API". Claude usage from before that was saved is assumed to be on the current plan and shown as assumed.
-All amounts are list-price estimates, except Grok's, which it records itself. Extra usage beyond a plan cannot be told apart.
+All amounts are list-price estimates, except Grok's, which it records itself. Settings > Prices changes what a model costs, past requests included.
+Gemini has published prices; cache writes, charged from 12 January 2027, are not recorded by Antigravity. Extra usage beyond a plan cannot be told apart.
 
 ## Colours
 

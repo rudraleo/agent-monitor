@@ -225,7 +225,7 @@ public struct Marketplaces: Sendable {
                 default: try installLocally(p, dir)
                 }
             }
-        case .claudeDesktop, .grokBot: throw ToolError("\(c.name) doesn't take plugins from marketplaces.")
+        case .claudeDesktop, .grokBot, .codex: throw ToolError("\(c.name) doesn't take plugins from marketplaces.")
         }
     }
 

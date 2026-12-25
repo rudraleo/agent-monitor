@@ -45,6 +45,9 @@ public struct EventDetail: Sendable {
             }
             let raw = o.obj("params").obj("update").obj("rawInput")
             if !raw.isEmpty { return pretty(raw) }
+            // Codex writes its arguments as JSON inside a string.
+            let p = o.obj("payload"), text = p.str("arguments").isEmpty ? p.str("input") : p.str("arguments")
+            if !text.isEmpty { return readable(text) }
             // Antigravity batches calls; match this one by its preview.
             return o.list("tool_calls").first { e.preview.hasPrefix(String(Parse.compact($0.obj("args")).prefix(200))) }
                 .map { pretty($0.obj("args")) }
@@ -54,6 +57,11 @@ public struct EventDetail: Sendable {
             let a = o.obj("attachment")
             let hook = [a.str("command"), a.str("stdout"), a.str("stderr")].filter { !$0.isEmpty }.joined(separator: "\n")
             return [hook, o.str("content"), Parse.text(o["error"])].first { !$0.isEmpty && $0.hasPrefix(e.preview.prefix(200)) }
+        }
+        let p = o.obj("payload")
+        if !p.isEmpty {
+            let t = [p.str("message"), Parse.messageText(p["content"]), p.list("summary").map { $0.str("text") }.joined(separator: "\n\n")]
+            return t.first { !$0.isEmpty }
         }
         let content = o.obj("message")["content"]
         if let s = content as? String { return s }
@@ -75,6 +83,7 @@ public struct EventDetail: Sendable {
         for b in o.obj("message").list("content") where b.str("type") == "tool_result" {
             return Parse.text(b["content"])
         }
+        if o["payload"] is JSON { return CodexAdapter.output(o.obj("payload")["output"]).0 }
         let u = o.obj("params").obj("update")
         if !u.isEmpty {
             let t = Parse.text(u["content"])

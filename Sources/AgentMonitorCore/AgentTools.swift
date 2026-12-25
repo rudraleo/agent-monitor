@@ -48,7 +48,7 @@ enum Program {
 
 /// Changes an agent's setup, through its own command wherever it has one.
 public struct AgentTools: Sendable {
-    public enum Tool: String, Sendable { case claude, grok, agy }
+    public enum Tool: String, Sendable { case claude, grok, agy, codex }
 
     public let home: String
     public init(home: String? = nil) { self.home = home ?? AgentMonitorCore.home }
@@ -177,7 +177,7 @@ public struct AgentTools: Sendable {
             o["type"] = nil
             try JSONFile.set(home + "/.cursor/mcp.json", ["mcpServers", s.name], o)
         case .grokCLI, .antigravity: try run(c == .grokCLI ? .grok : .agy, Self.addArguments(s, to: c))
-        case .grokBot: throw ToolError("Grok Bot has no MCP settings.")
+        case .grokBot, .codex: throw ToolError("\(c.name) can't be set up from here.")
         }
     }
 
@@ -206,7 +206,7 @@ public struct AgentTools: Sendable {
     }
 
     public static func canCopy(_ kind: ExtensionKind, to c: AgentClient) -> Bool {
-        kind == .mcp ? c != .grokBot : kind == .skill && skillFolder(c) != nil
+        kind == .mcp ? c != .grokBot && c != .codex : kind == .skill && skillFolder(c) != nil
     }
     static func skillFolder(_ c: AgentClient) -> String? {
         switch c {
@@ -214,7 +214,7 @@ public struct AgentTools: Sendable {
         case .grokCLI: "/.grok/skills"
         case .grokDesktop: "/.cursor/skills"
         case .antigravity: "/.gemini/config/skills"
-        case .claudeDesktop, .grokBot: nil
+        case .claudeDesktop, .grokBot, .codex: nil
         }
     }
 

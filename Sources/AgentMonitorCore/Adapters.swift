@@ -18,7 +18,7 @@ extension TranscriptAdapter {
 
 let home = FileManager.default.homeDirectoryForCurrentUser.path
 
-private func children(_ dir: String) -> [String] {
+func children(_ dir: String) -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).map { dir + "/" + $0 }
 }
 
@@ -52,9 +52,29 @@ struct ClaudeAdapter: TranscriptAdapter {
                             client: .claudeCode, path: f, nativeID: session, agent: name,
                             agentType: meta.str("agentType"), agentDescription: meta.str("description")))
                 }
+                found += workflows(item, session: session)
             }
         }
         return found
+    }
+
+    /// Agents started by a workflow have a folder for each run. The run's own file, written when
+    /// it ends, holds the workflow's name and what each agent was for.
+    private func workflows(_ dir: String, session: String) -> [SourceFile] {
+        children(dir + "/subagents/workflows").flatMap { run -> [SourceFile] in
+            let id = (run as NSString).lastPathComponent, o = object(at: dir + "/workflows/\(id).json")
+            var name = o.str("workflowName").isEmpty ? o.str("name") : o.str("workflowName")
+            if name.isEmpty, let script = children(dir + "/workflows/scripts").first(where: { $0.hasSuffix("-\(id).js") }) {
+                name = String((script as NSString).lastPathComponent.dropLast(id.count + 4))
+            }
+            let steps = Dictionary(o.list("workflowProgress").map { ($0.str("agentId"), $0) }, uniquingKeysWith: { _, b in b })
+            return children(run).filter { $0.hasSuffix(".jsonl") && ($0 as NSString).lastPathComponent.hasPrefix("agent-") }.map { f in
+                let agent = ((f as NSString).lastPathComponent as NSString).deletingPathExtension, step = steps[String(agent.dropFirst(6))] ?? [:]
+                return SourceFile(
+                    client: .claudeCode, path: f, nativeID: session, agent: agent, agentType: "Workflow: " + (name.isEmpty ? id : name),
+                    agentDescription: [step.str("phaseTitle"), step.str("label")].filter { !$0.isEmpty }.joined(separator: ": "))
+            }
+        }
     }
 
     func skips(_ l: LineScanner.Line) -> Bool {
@@ -379,10 +399,10 @@ struct AntigravityAdapter: TranscriptAdapter {
             s.model = model
             let input = o.int("input_tokens"), read = o.int("cache_read_tokens"), output = o.int("output_tokens")
             s.contextTokens = input + read + output
-            // No published price for these model names, so cost stays unknown.
             try out.usage(
                 id: "\(out.file.nativeID):\(step)", ts: ts, model: model, input: input, write: 0,
-                read: read, output: output, thinking: 0, cost: nil)
+                read: read, output: output, thinking: 0,
+                cost: Pricing.cost(model: model, input: input, write5m: 0, write1h: 0, read: read, output: output))
         case "GENERIC":
             s.ledger.add("Tool results", content.utf8.count)
             guard !s.pending.isEmpty else { return }

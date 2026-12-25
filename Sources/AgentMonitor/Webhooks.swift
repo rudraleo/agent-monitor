@@ -23,6 +23,10 @@ import SwiftUI
 
     /// `address` is nil when the saved one stays.
     func save(_ w: Webhook, address: URL?) async throws {
+        if w.signs == true, !AppModel.isTestRun {
+            let secrets = secrets
+            try await offMainThrowing { if (try? secrets.signing(w.id)) == nil { try secrets.save(signing: WebhookSender.newSecret(), for: w.id) } }
+        }
         if let address {
             if AppModel.isTestRun { testAddresses[w.id] = address }
             else { try await offMainThrowing { [secrets] in try secrets.save(address, for: w.id) } }
@@ -56,7 +60,7 @@ import SwiftUI
     }
 
     /// Sends in the background, so a slow service never holds up the app.
-    func send(_ fired: [FiredAlert]) {
+    func send(_ fired: [FiredAlert], store: Store?) {
         for w in all where w.isOn {
             let messages = fired.filter { w.kinds.contains($0.kind) }.map { WebhookMessage($0, includesNames: w.includesNames) }
             guard !messages.isEmpty else { continue }
@@ -65,7 +69,9 @@ import SwiftUI
                     // It may have been turned off or removed while an earlier message was retried.
                     guard all.first(where: { $0.id == w.id })?.isOn == true else { return }
                     var problem: String?
-                    do { try await WebhookSender().send(m, to: address(w), as: w.service) } catch { problem = error.localizedDescription }
+                    var tries = 0
+                    do { try await WebhookSender().send(m, to: address(w), as: w.service, secret: signing(w)) { tries = $0 } } catch { problem = error.localizedDescription }
+                    if let store { let (n, p) = (tries, problem); _ = await offMain { try? store.record(delivery: m.title, to: w.id, attempts: n, problem: p) } }
                     guard all.contains(where: { $0.id == w.id }) else { return }
                     outcomes[w.id] = Outcome(at: .now, problem: problem)
                 }
@@ -73,11 +79,18 @@ import SwiftUI
         }
     }
 
+    /// The key messages are signed with, when this webhook signs them.
+    func signing(_ w: Webhook) async throws -> String? {
+        guard w.signs == true, !AppModel.isTestRun else { return nil }
+        let secrets = secrets
+        return try await offMainThrowing { try secrets.signing(w.id) }
+    }
+
     func sendTest(_ w: Webhook, address typed: URL?) async -> String? {
         do {
             let to = if let typed { typed } else { try await address(w) }
             // Someone is watching, so a failure is shown at once instead of retried.
-            try await WebhookSender(waits: []).send(WebhookMessage(), to: to, as: w.service)
+            try await WebhookSender(waits: []).send(WebhookMessage(), to: to, as: w.service, secret: all.contains { $0.id == w.id && $0.signs == true } ? signing(w) : nil)
             if typed == nil { outcomes[w.id] = Outcome(at: .now, problem: nil) }
             return nil
         } catch { return error.localizedDescription }
@@ -89,10 +102,12 @@ struct WebhooksPanel: View {
     @State private var editing: Webhook?
     @State private var removing: Webhook?
     @State private var problem: String?
+    @State private var showsLog = false
 
     var body: some View {
         let hooks = model.webhooks
         Panel("Also send alerts to", symbol: "paperplane") {
+            if !hooks.all.isEmpty { Button("Deliveries…") { showsLog = true }.controlSize(.small) }
             Button("Add Webhook…") { editing = Webhook() }.controlSize(.small)
         } content: {
             if hooks.all.isEmpty {
@@ -122,6 +137,7 @@ struct WebhooksPanel: View {
             }
         }
         .sheet(item: $editing) { w in WebhookSheet(original: w, isNew: !hooks.all.contains { $0.id == w.id }) }
+        .sheet(isPresented: $showsLog) { DeliveriesSheet() }
         .confirmationDialog(
             "Stop sending alerts to \(removing.map { $0.name.isEmpty ? $0.service.name : $0.name } ?? "")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
@@ -181,6 +197,14 @@ struct WebhookSheet: View {
                     }
                 }
                 Toggle("Include session names", isOn: $hook.includesNames)
+                if hook.service == .other {
+                    Toggle("Sign messages", isOn: Binding(get: { hook.signs == true }, set: { hook.signs = $0 }))
+                    if original.signs == true, hook.signs == true {
+                        LabeledContent("Signing key") { Button("Copy") { copyKey() } }
+                    } else if hook.signs == true {
+                        Text("Save, then open this again to copy the key.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Example").font(.caption).foregroundStyle(.secondary)
@@ -211,6 +235,17 @@ struct WebhookSheet: View {
         .padding(24).frame(width: 540)
     }
 
+    private func copyKey() {
+        Task {
+            do {
+                guard let k = try await model.webhooks.signing(original) else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(k, forType: .string)
+                result = ("Copied. Anyone who has this key can sign messages as you.", false)
+            } catch { result = (error.localizedDescription, true) }
+        }
+    }
+
     private var note: String {
         let base = "Prompts, replies and commands are never sent. " + (hook.includesNames
             ? "A session's name is often the first words you typed in it."
@@ -227,5 +262,33 @@ struct WebhookSheet: View {
             result = await work(url).map { (text: $0.0, isProblem: $0.1) }
             isBusy = false
         }
+    }
+}
+
+struct DeliveriesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var all: [Delivery] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Deliveries").font(.title3.weight(.semibold))
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if all.isEmpty { ContentUnavailableView("Nothing sent yet", systemImage: "paperplane") } else {
+                Table(all) {
+                    TableColumn("Time") { Text($0.at, format: .dateTime.month().day().hour().minute().second()).monospacedDigit() }.width(120)
+                    TableColumn("To") { d in Text(model.webhooks.all.first { $0.id == d.webhook }.map { $0.name.isEmpty ? $0.service.name : $0.name } ?? "Removed") }.width(110)
+                    TableColumn("Alert") { Text($0.title).help($0.title) }
+                    TableColumn("Tries") { Text("\($0.attempts)").monospacedDigit() }.width(40)
+                    TableColumn("Result") { Text($0.problem ?? "Sent").foregroundStyle($0.problem == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.critical)).help($0.problem ?? "Sent") }
+                }
+                .scrollContentBackground(.hidden)
+            }
+        }
+        .padding(20).frame(width: 820, height: 460)
+        .task { all = await model.query { try $0.deliveries(limit: 1000) } ?? [] }
     }
 }

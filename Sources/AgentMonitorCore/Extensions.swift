@@ -183,7 +183,7 @@ public struct ExtensionInventory: Sendable {
         case .grokCLI: grokCLI()
         case .grokDesktop: grokBuild()
         case .antigravity: antigravity()
-        case .grokBot: [AgentExtension]()
+        case .grokBot, .codex: [AgentExtension]()
         }
         return all.sorted { ($0.name.lowercased(), $0.path) < ($1.name.lowercased(), $1.path) }
     }

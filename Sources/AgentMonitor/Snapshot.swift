@@ -20,7 +20,7 @@ import SwiftUI
             (bad.name, bad.service) = ("Team channel", .slack)
             try? await model.webhooks.save(good, address: u)
             try? await model.webhooks.save(bad, address: u.appendingPathComponent("gone"))
-            model.webhooks.send(AlertKind.allCases.map { AlertEngine.example($0, settings: model.alertSettings) })
+            model.webhooks.send(AlertKind.allCases.map { AlertEngine.example($0, settings: model.alertSettings) }, store: model.store)
             await sheet(dir, "Webhook-new", WebhookSheet(original: Webhook(), isNew: true).environment(model))
             await sheet(dir, "Webhook-edit", WebhookSheet(original: good, isNew: false).environment(model))
         }
@@ -62,13 +62,33 @@ import SwiftUI
         await save(dir, "Palette")
         nav.paletteShown = false
         await sheet(dir, "Palette-search", CommandPalette(query: "se").environment(model).environment(nav).environment(x).frame(width: 760, height: 620))
-        await sheet(dir, "Settings", SettingsView().environment(model))
+        await sheet(dir, "Settings", GeneralPage().environment(model).frame(width: 560))
         await pressKeys(dir, nav)
         nav.page = .sessions
         nav.showsBoard = true
         await save(dir, "Board")
         nav.showsBoard = false
-        await sheet(dir, "Launch", LaunchSheet().environment(model))
+        await sheet(dir, "Launch", LaunchSheet().environment(model).environment(LiveRuns()))
+        // AGENTMON_RUN=<folder> holds a short real conversation there, and says no to what it asks.
+        if AppModel.isTestRun, let folder = ProcessInfo.processInfo.environment["AGENTMON_RUN"] {
+            let runs = LiveRuns()
+            var l = AgentLaunch(client: .claudeCode, folder: folder, prompt: "Use the Write tool to create a.txt containing hi. If you may not, reply with one short sentence and a bullet list of two fruits.")
+            (l.model, l.mode) = ("haiku", "manual")
+            if let r = try? runs.start(l) {
+                for _ in 0..<120 where r.questions.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+                await sheet(dir, "Run-asks", RunView(run: r).frame(width: 700, height: 520))
+                if let q = r.questions.first { r.answer(q, allow: false) }
+                for _ in 0..<120 where r.isBusy { try? await Task.sleep(for: .milliseconds(250)) }
+                await sheet(dir, "Run-done", RunView(run: r).frame(width: 700, height: 520))
+                runs.stopAll()
+            }
+        }
+        await sheet(dir, "Prices", PricesPage().environment(model).frame(width: 560))
+        await sheet(dir, "Connect", ConnectPage().frame(width: 560))
+        await sheet(dir, "Computers", MachinesPage().environment(model).frame(width: 560))
+        await sheet(dir, "Deliveries", DeliveriesSheet().environment(model))
+        await sheet(dir, "Lions", HStack(spacing: 20) { ForEach(Array([Mood.asleep, .watching, .busy, .wantsYou, .worried, .proud].enumerated()), id: \.offset) { LionView(mood: $1, gaze: Gaze(), still: true).frame(width: 128, height: 120) } }.padding(20))
+        await sheet(dir, "Markdown", ScrollView { MarkdownView((try? String(contentsOfFile: ProcessInfo.processInfo.environment["AGENTMON_MARKDOWN"] ?? "", encoding: .utf8)) ?? "").padding(20) }.frame(width: 700, height: 760))
         if let e = x.items[.claudeCode]?.first(where: { $0.kind == .memory && $0.name == "MEMORY.md" }) { await sheet(dir, "Edit", TextFileSheet(item: e).environment(x)) }
         await sheet(dir, "Preferences", PreferencesPanel().environment(x).padding(20).frame(width: 760))
         await sheet(dir, "Memory", AgentExtensionsView(client: .claudeCode, kind: .memory).environment(x).frame(width: 900, height: 700))

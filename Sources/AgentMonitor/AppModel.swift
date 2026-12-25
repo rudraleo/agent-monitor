@@ -33,6 +33,82 @@ import SwiftUI
         didSet { UserDefaults.standard.set(keepsConversations, forKey: "keepsConversations") }
     }
     private(set) var isSavingConversations = false
+    /// When an agent last finished a turn.
+    private(set) var lastFinished: Date?
+    @ObservationIgnored private var statuses: [String: SessionStatus] = [:]
+
+    // MARK: Other computers
+
+    struct MachineOutcome { let at: Date, problem: String? }
+    var machines = AppModel.savedMachines() {
+        didSet {
+            machinesChanged = true
+            guard !AppModel.isTestRun, let d = try? JSONEncoder().encode(machines) else { return }
+            UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "machines")
+        }
+    }
+    private(set) var machineOutcomes: [UUID: MachineOutcome] = [:]
+    private(set) var syncing: UUID?
+    @ObservationIgnored private var machinesChanged = true
+    @ObservationIgnored private var removedMachines: [Machine] = []
+
+    private static func savedMachines() -> [Machine] {
+        guard !isTestRun, let s = UserDefaults.standard.string(forKey: "machines") else { return [] }
+        return (try? JSONDecoder().decode([Machine].self, from: Data(s.utf8))) ?? []
+    }
+    func setMachine(_ m: Machine, on: Bool) {
+        if let i = machines.firstIndex(where: { $0.id == m.id }) { machines[i].isOn = on }
+    }
+    /// The copies are deleted between two passes of the indexer, so it never reads a half-removed folder.
+    func removeMachine(_ m: Machine) {
+        removedMachines.append(m)
+        machines.removeAll { $0.id == m.id }
+    }
+    func machineName(_ s: SessionRow) -> String? {
+        s.machine.isEmpty ? nil : machines.first { $0.id.uuidString == s.machine }?.label ?? "Another computer"
+    }
+    private func syncLoop() async {
+        var due: [UUID: Date] = [:]
+        while !Task.isCancelled {
+            for m in machines where m.isOn && (due[m.id] ?? .distantPast) < .now {
+                syncing = m.id
+                var problem: String?
+                do { try await offMainThrowing { try Machines().sync(m) } } catch { problem = error.localizedDescription }
+                syncing = nil
+                due[m.id] = .now.addingTimeInterval(180)
+                if machines.contains(where: { $0.id == m.id }) { machineOutcomes[m.id] = MachineOutcome(at: .now, problem: problem) }
+            }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    // MARK: Prices
+
+    /// Returns what went wrong, if anything.
+    func setPrice(_ p: Price?, for name: String) async -> String? {
+        guard let store else { return nil }
+        let planSince = account?.assumedFrom
+        do {
+            base = try await offMainThrowing {
+                try store.setPrice(p, for: name)
+                return try store.sessions(planSince: planSince)
+            }
+        } catch { return error.localizedDescription }
+        revision += 1
+        return nil
+    }
+
+    /// Notices sessions that started or finished working since the last look.
+    private func noticeChanges() {
+        let now = Dictionary(sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
+        defer { statuses = now }
+        guard !statuses.isEmpty else { return }
+        for (id, s) in now {
+            let before = statuses[id]
+            if s == .working, before != .working, before != .needsYou { Sounds.play(.started) }
+            if before == .working, s == .idle || s == .ended { lastFinished = .now; Sounds.play(.finished) }
+        }
+    }
     /// True once every agent file has been read to its end.
     @ObservationIgnored private var historyIsCurrent = false
     var alertSettings = AppModel.savedAlertSettings() {
@@ -79,7 +155,8 @@ import SwiftUI
     private func fire(_ fired: [FiredAlert]) async {
         guard !fired.isEmpty else { return }
         fired.forEach(alerts.post)
-        if !AppModel.isTestRun { webhooks.send(fired) }
+        if !AppModel.isTestRun { webhooks.send(fired, store: store) }
+        if fired.contains(where: { $0.kind == .needsYou }) { Sounds.play(.needsYou) } else if fired.contains(where: { [.failures, .stuck].contains($0.kind) }) { Sounds.play(.failed) }
         _ = await query { try $0.record(fired) }
         await alertsDidChange()
     }
@@ -125,6 +202,7 @@ import SwiftUI
             })
         }
         Task { await indexLoop(store) }
+        if !AppModel.isTestRun { Task { await syncLoop() } }
         await sampleLoop(store)
     }
 
@@ -160,6 +238,16 @@ import SwiftUI
         let indexer = Indexer(store: store)
         while !Task.isCancelled {
             do {
+                if machinesChanged {
+                    machinesChanged = false
+                    let all = machines, gone = removedMachines
+                    try await offMainThrowing {
+                        indexer.include(all, in: Machines())
+                        for m in gone { try store.remove(m, from: Machines()) }
+                    }
+                    removedMachines.removeAll { gone.contains($0) }
+                    if !gone.isEmpty { base = await offMain { (try? store.sessions()) ?? [] }; revision += 1 }
+                }
                 let p = try await offMainThrowing { try indexer.update(budget: 256 << 20) }
                 progress = p
                 error = p.failures.first.map { "Could not read \(($0.key as NSString).lastPathComponent): \($0.value)" }
@@ -224,6 +312,7 @@ import SwiftUI
             }
             tick += 1
             sessions = result.0.sessions
+            noticeChanges()
             for r in result.1 where self.requests[r.session] == r {
                 self.requests[r.session] = nil
                 alerts.clearNeedsYou(r.session)

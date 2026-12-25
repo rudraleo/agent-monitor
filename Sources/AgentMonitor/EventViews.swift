@@ -98,7 +98,7 @@ struct EventCell: View {
             if expanded {
                 full
             } else if isProse, !showsSession, event.preview != event.title {
-                Text(event.preview).font(.callout).foregroundStyle(.secondary).lineLimit(8)
+                Text(MarkdownView.inline(event.preview)).font(.callout).foregroundStyle(.secondary).lineLimit(8)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
@@ -137,7 +137,7 @@ struct EventCell: View {
         let input = detail?.input ?? event.preview
         let output = detail?.output ?? event.result
         if isProse || event.kind == .thinking {
-            Text(LocalizedStringKey(input)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            MarkdownView(input)
         } else {
             block(event.kind == .tool ? "Input" : "Details", input)
         }

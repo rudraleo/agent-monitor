@@ -3,6 +3,18 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            Tab("General", systemImage: "gearshape") { GeneralPage() }
+            Tab("Prices", systemImage: "dollarsign.circle") { PricesPage() }
+            Tab("Connect", systemImage: "point.3.connected.trianglepath.dotted") { ConnectPage() }
+            Tab("Computers", systemImage: "desktopcomputer") { MachinesPage() }
+        }
+        .frame(width: 560)
+    }
+}
+
+struct GeneralPage: View {
     @Environment(AppModel.self) private var model
     @State private var bytes: Int64 = 0
     @State private var confirming = false
@@ -12,6 +24,7 @@ struct SettingsView: View {
         @Bindable var model = model
         Form {
             GeneralSection()
+            FunSection()
             Section("Saved conversations") {
                 Toggle(isOn: $model.keepsConversations) {
                     Text("Keep full conversations")
@@ -29,7 +42,7 @@ struct SettingsView: View {
             UpdateSection()
         }
         .formStyle(.grouped)
-        .frame(width: 520).fixedSize(horizontal: false, vertical: true)
+        .fixedSize(horizontal: false, vertical: true)
         .task {
             while !Task.isCancelled {
                 bytes = model.store?.archive.bytes ?? 0

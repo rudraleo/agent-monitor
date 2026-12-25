@@ -168,7 +168,7 @@ struct SessionOverview: View {
                 HStack(alignment: .top, spacing: 14) {
                     Panel("Session", symbol: "info.circle") {
                         FactRows(facts: [
-                            ("Agent", session.client.name), ("Model", session.model), ("Effort", recorded(session.effort)),
+                            ("Computer", model.machineName(session) ?? "This Mac"), ("Agent", session.client.name), ("Model", session.model), ("Effort", recorded(session.effort)),
                             ("Folder", recorded((session.cwd as NSString).abbreviatingWithTildeInPath)),
                             ("Branch", session.branch.isEmpty ? "None" : session.branch),
                             ("Permissions", recorded(session.permissionMode)), ("Started from", recorded(session.entrypoint)),

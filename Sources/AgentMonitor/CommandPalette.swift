@@ -32,7 +32,7 @@ struct CommandPalette: View {
             Item(id: "page:\(p.rawValue)", title: p.rawValue, symbol: p.symbol, group: "Pages") { nav.page = p }
         }
         let actions = [
-            Item(id: "start", title: "Start an agent", detail: "New session in your terminal", symbol: "plus.circle", group: "Pages") { nav.launchShown = true },
+            Item(id: "start", title: "Start an agent", detail: "New session in the terminal or this app", symbol: "plus.circle", group: "Pages") { nav.launchShown = true },
             Item(id: "board", title: "Session board", detail: "Sessions by status", symbol: "rectangle.split.3x1", group: "Pages") { nav.showsBoard = true; nav.page = .sessions },
             Item(id: "settings", title: "Settings", detail: "Login, saved conversations, updates", symbol: "gearshape", group: "Pages") { openSettings() },
         ]

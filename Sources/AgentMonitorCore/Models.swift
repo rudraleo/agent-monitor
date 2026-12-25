@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AgentClient: String, Codable, CaseIterable, Sendable, Identifiable {
-    case claudeCode, claudeDesktop, grokCLI, grokDesktop, grokBot, antigravity
+    case claudeCode, claudeDesktop, grokCLI, grokDesktop, grokBot, antigravity, codex
 
     public var id: String { rawValue }
     public var name: String {
@@ -12,6 +12,7 @@ public enum AgentClient: String, Codable, CaseIterable, Sendable, Identifiable {
         case .grokDesktop: "Grok Build"
         case .grokBot: "Grok Bot"
         case .antigravity: "Antigravity"
+        case .codex: "Codex"
         }
     }
 }
@@ -66,6 +67,8 @@ public struct SessionRow: Identifiable, Sendable, Hashable {
     /// Tool calls copied from the session this one was forked from.
     public var copiedCalls = 0
     public var billing = Billing.unknown
+    /// The other computer this came from, or empty for this Mac.
+    public var machine = ""
     // Live overlay, filled from running processes.
     public var status: SessionStatus = .ended
     public var statusIsEstimated = false

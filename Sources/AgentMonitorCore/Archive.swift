@@ -8,9 +8,13 @@ public final class Archive: @unchecked Sendable {
     private let url: URL
     private let queue: DatabaseQueue
 
-    init(url: URL) throws {
+    init(url: URL, readonly: Bool = false) throws {
         self.url = url
-        queue = try DatabaseQueue(path: url.path)
+        var config = Configuration()
+        config.readonly = readonly
+        config.busyMode = .timeout(5)
+        queue = try DatabaseQueue(path: url.path, configuration: config)
+        if readonly { return }
         try queue.write {
             // `ts` guards against an event id being used again for something else.
             try $0.execute(sql: "CREATE TABLE IF NOT EXISTS bodies(event INTEGER PRIMARY KEY, ts REAL NOT NULL, input BLOB, output BLOB)")

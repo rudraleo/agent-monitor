@@ -14,19 +14,27 @@ public final class Indexer: @unchecked Sendable {
 
     private let store: Store
     private let rescan: Double
-    private let adapters: [any TranscriptAdapter]
+    private let own: [any TranscriptAdapter]
     private var sources: [(file: SourceFile, adapter: any TranscriptAdapter)] = []
     private var listed = -Double.infinity
     private var known: [String: (offset: Int64, state: FileState)] = [:]
 
     public convenience init(store: Store) {
-        self.init(store: store, adapters: [ClaudeAdapter(), GrokAdapter(), AntigravityAdapter()], rescan: 10)
+        self.init(store: store, adapters: [ClaudeAdapter(), GrokAdapter(), AntigravityAdapter(), CodexAdapter(), CursorAdapter()], rescan: 10)
     }
 
     init(store: Store, adapters: [any TranscriptAdapter], rescan: Double = 0) {
         self.rescan = rescan
         self.store = store
+        self.own = adapters
         self.adapters = adapters
+    }
+
+    private var adapters: [any TranscriptAdapter]
+    /// Also reads what was copied from these computers. Call from the same queue as `update`.
+    public func include(_ all: [Machine], in machines: Machines) {
+        adapters = own + machines.adapters(all)
+        listed = -.infinity
     }
 
     private static func size(_ path: String) -> Int64? {

@@ -1,23 +1,25 @@
 import Foundation
 
 public enum AlertKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case needsYou, stuck, failures, cpu, memory, context, cost
+    case needsYou, waiting, stuck, failures, cpu, memory, context, tokens, cost
     public var id: String { rawValue }
+    /// Off until someone turns them on.
+    static let optional: Set<AlertKind> = [.waiting, .tokens]
 
     /// How long a reading must stay over its limit before it counts.
     var hold: TimeInterval {
         switch self {
         case .cpu: 300
         case .memory, .stuck: 60
-        case .needsYou, .failures, .context, .cost: 0
+        case .needsYou, .waiting, .failures, .context, .tokens, .cost: 0
         }
     }
     /// The soonest the same subject can raise the same alert again.
-    var cooldown: TimeInterval { self == .cost ? 86400 : 3600 }
+    var cooldown: TimeInterval { self == .tokens ? .infinity : self == .cost ? 86400 : 3600 }
 }
 
 public struct AlertSettings: Codable, Equatable, Sendable {
-    public var enabled = Set(AlertKind.allCases)
+    public var enabled = Set(AlertKind.allCases).subtracting(AlertKind.optional)
     /// Percent of one core, for an agent and everything it started.
     public var cpuPercent = 200.0
     public var memoryGB = 4.0
@@ -31,6 +33,10 @@ public struct AlertSettings: Codable, Equatable, Sendable {
     public var stuckMinutes = 15.0
     /// Failed calls within `failureWindow`.
     public var failureCount = 5.0
+    /// Minutes since a session last did anything, while it is the user's turn.
+    public var waitingMinutes = 30.0
+    /// Millions of tokens in one session, cached ones included.
+    public var tokenMillions = 100.0
     public static let failureWindow: TimeInterval = 600
     /// The kinds that existed when this was saved, so a new kind starts switched on.
     private var known: Set<AlertKind>? = Set(AlertKind.allCases)
@@ -41,7 +47,7 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         let old: Set<AlertKind> = [.needsYou, .cpu, .memory, .context, .cost]
         let known = try c.decodeIfPresent(Set<AlertKind>.self, forKey: .known) ?? old
         if let e = try c.decodeIfPresent(Set<AlertKind>.self, forKey: .enabled) {
-            enabled = e.union(Set(AlertKind.allCases).subtracting(known))
+            enabled = e.union(Set(AlertKind.allCases).subtracting(known).subtracting(AlertKind.optional))
         }
         cpuPercent = try c.decodeIfPresent(Double.self, forKey: .cpuPercent) ?? cpuPercent
         memoryGB = try c.decodeIfPresent(Double.self, forKey: .memoryGB) ?? memoryGB
@@ -50,6 +56,8 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         costIncludesPlan = try c.decodeIfPresent(Bool.self, forKey: .costIncludesPlan)
         stuckMinutes = try c.decodeIfPresent(Double.self, forKey: .stuckMinutes) ?? stuckMinutes
         failureCount = try c.decodeIfPresent(Double.self, forKey: .failureCount) ?? failureCount
+        waitingMinutes = try c.decodeIfPresent(Double.self, forKey: .waitingMinutes) ?? waitingMinutes
+        tokenMillions = try c.decodeIfPresent(Double.self, forKey: .tokenMillions) ?? tokenMillions
     }
 
     func limit(_ k: AlertKind) -> Double {
@@ -60,6 +68,8 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         case .cost: dailyCost
         case .stuck: stuckMinutes
         case .failures: failureCount
+        case .waiting: waitingMinutes
+        case .tokens: tokenMillions
         case .needsYou: .infinity
         }
     }
@@ -137,6 +147,8 @@ public struct AlertEngine: Sendable {
         case .cpu: "\(name) is using a lot of CPU"
         case .memory: "\(name) is using a lot of memory"
         case .context: "\(name) is close to compacting"
+        case .waiting: "\(name) is waiting for you"
+        case .tokens: "\(name) has used a lot of tokens"
         case .cost: "Daily cost limit reached"
         }
     }
@@ -158,6 +170,8 @@ public struct AlertEngine: Sendable {
             : ("API charges have reached $\(n(r.value, 2)) today", "Your daily limit is $\(n(s.dailyCost, 2)), estimated at list prices.")
         case .stuck: (headline(.stuck, r.name), "It is marked as working but has done nothing for \(n(r.value.rounded(.down))) minutes.")
         case .failures: (headline(.failures, r.name), "\(n(r.value)) calls failed in the last \(n(AlertSettings.failureWindow / 60)) minutes.")
+        case .waiting: (headline(.waiting, r.name), "It has been your turn for \(n(r.value.rounded(.down))) minutes.")
+        case .tokens: (headline(.tokens, r.name), "\(n(r.value, 1)) million tokens, over your limit of \(n(s.tokenMillions, 1)) million for one session.")
         case .needsYou: (r.name, "")
         }
         return FiredAlert(ts: now, kind: r.kind, key: r.key, session: r.session, title: title, body: body)
@@ -188,6 +202,12 @@ public struct AlertEngine: Sendable {
         }
         for s in sessions where s.status != .ended {
             if let n = failures[s.id] { out.append(AlertReading(kind: .failures, key: s.id, name: s.title, session: s.id, value: Double(n))) }
+            let quiet = now.timeIntervalSince(s.lastActivity) / 60
+            // Told once for each time it stops. A session left alone for long is not worth starting on.
+            if s.status == .idle || s.status == .needsYou, quiet < settings.waitingMinutes + 60 {
+                out.append(AlertReading(kind: .waiting, key: "\(s.id)-\(Int(s.lastActivity.timeIntervalSince1970))", name: s.title, session: s.id, value: quiet))
+            }
+            if quiet < 60 { out.append(AlertReading(kind: .tokens, key: "\(s.id)-\(settings.tokenMillions)", name: s.title, session: s.id, value: Double(s.totalTokens) / 1e6)) }
             // Only a status the agent reports itself can disagree with its silence.
             guard historyIsCurrent, s.status == .working, !s.statusIsEstimated, let pid = s.pid else { continue }
             // A long build or test run is quiet too, but something it started is using the CPU.

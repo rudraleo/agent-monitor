@@ -9,6 +9,11 @@ struct SourceFile {
     var agent = ""
     var agentType = ""
     var agentDescription = ""
+    /// The id of the other computer this was copied from, or empty.
+    var machine: String {
+        guard let r = path.range(of: "/machines/") else { return "" }
+        return UUID(uuidString: String(path[r.upperBound...].prefix(36)))?.uuidString ?? ""
+    }
     var session: String { "\(client.rawValue):\(nativeID)" }
 }
 
@@ -70,9 +75,9 @@ struct Writer {
         // copy old rows, so each message counts once, for the oldest session that has it.
         try db.cachedStatement(
             sql: """
-                INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO usage VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE(\(Store.customCost), ?13),?13)
                 ON CONFLICT(client, msg_id) DO UPDATE SET
-                  output = excluded.output, thinking = excluded.thinking, cost = excluded.cost
+                  output = excluded.output, thinking = excluded.thinking, cost = excluded.cost, listed = excluded.listed
                 WHERE excluded.output >= output
                 """
         ).execute(arguments: [
@@ -98,13 +103,13 @@ struct Writer {
         }
         try db.execute(
             sql: """
-                INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
             arguments: [
                 file.session, file.client.rawValue, file.nativeID,
                 s.title.isEmpty ? "Untitled session" : Self.clip(s.title, 200), s.cwd, s.model,
                 s.branch, s.version, s.entrypoint, s.permissionMode, s.effort, s.started, s.last,
-                s.contextTokens, s.contextWindow, s.compactions, try JSONEncoder().encode(s.ledger),
+                s.contextTokens, s.contextWindow, s.compactions, try JSONEncoder().encode(s.ledger), file.machine,
             ])
     }
 }

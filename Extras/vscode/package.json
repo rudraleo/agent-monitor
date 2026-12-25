@@ -1,0 +1,32 @@
+{
+  "name": "agent-monitor",
+  "displayName": "Agent Monitor",
+  "description": "Your AI agents' sessions, cost and alerts in the sidebar. Needs the Agent Monitor app.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "extensionKind": ["ui"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": { "activitybar": [{ "id": "agentMonitor", "title": "Agent Monitor", "icon": "icon.svg" }] },
+    "views": { "agentMonitor": [
+      { "id": "agentMonitor.today", "name": "Last 24 Hours" },
+      { "id": "agentMonitor.sessions", "name": "Sessions" },
+      { "id": "agentMonitor.alerts", "name": "Alerts" }
+    ] },
+    "commands": [
+      { "command": "agentMonitor.refresh", "title": "Refresh", "category": "Agent Monitor", "icon": "$(refresh)" },
+      { "command": "agentMonitor.open", "title": "Open the App", "category": "Agent Monitor", "icon": "$(link-external)" }
+    ],
+    "menus": { "view/title": [
+      { "command": "agentMonitor.refresh", "when": "view == agentMonitor.sessions", "group": "navigation" },
+      { "command": "agentMonitor.open", "when": "view == agentMonitor.today", "group": "navigation" }
+    ] },
+    "configuration": { "title": "Agent Monitor", "properties": {
+      "agentMonitor.app": { "type": "string", "default": "", "scope": "machine", "description": "Where Agent Monitor.app is, if it isn't in Applications." }
+    } }
+  }
+}

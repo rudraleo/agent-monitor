@@ -6,6 +6,7 @@ struct AgentMonitorApp: App {
     @State private var model = AppModel()
     @State private var nav = Navigation()
     @State private var extensions = ExtensionsModel()
+    @State private var runs = LiveRuns()
 
     var body: some Scene {
         Window("Agent Monitor", id: "main") {
@@ -13,6 +14,8 @@ struct AgentMonitorApp: App {
                 .environment(model)
                 .environment(nav)
                 .environment(extensions)
+                .environment(runs)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in runs.stopAll() }
                 .task {
                     model.alerts.onOpen = { id in
                         if id.isEmpty { nav.page = .alerts } else { nav.open(session: id) }
@@ -32,7 +35,16 @@ struct AgentMonitorApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Start an Agent…") { nav.launchShown = true }.keyboardShortcut("n")
             }
+            CommandGroup(after: .toolbar) {
+                Button("Talk to Leo") {
+                    UserDefaults.standard.set(true, forKey: "companion")
+                    nav.companionOpen.toggle()
+                }.keyboardShortcut("b")
+            }
         }
+
+        WindowGroup("Claude Code", id: "run", for: UUID.self) { $id in RunWindow(id: id).environment(runs) }
+            .defaultSize(width: 860, height: 720).restorationBehavior(.disabled)
 
         Settings { SettingsView().environment(model) }
 
@@ -79,6 +91,7 @@ enum Page: String, CaseIterable, Identifiable {
     var askFirst: String?
     var paletteShown = false
     var launchShown = false
+    var companionOpen = false
     /// Whether the Sessions page shows columns by status instead of the list.
     var showsBoard = false
 
@@ -95,6 +108,8 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 struct RootView: View {
+    @AppStorage("companion") private var companion = true
+    @State private var gaze = Gaze()
     @Environment(AppModel.self) private var model
     @Environment(Navigation.self) private var nav
 
@@ -146,6 +161,8 @@ struct RootView: View {
                     .keyboardShortcut("j")
             }
         }
+        .overlay { if companion { Companion(gaze: gaze) } }
+        .onContinuousHover(coordinateSpace: .global) { if companion, case .active(let p) = $0 { gaze.point = p } }
         .overlay { if nav.paletteShown { CommandPalette() } }
         .sheet(isPresented: $nav.launchShown) { LaunchSheet() }
         .sheet(isPresented: $nav.askShown) { AskView() }

@@ -25,6 +25,18 @@ public final class Store: @unchecked Sendable {
         pool = try DatabasePool(path: url.path, configuration: config)
         try Self.migrator.migrate(pool)
         archive = try Archive(url: url.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"))
+        try fillPrices()
+    }
+
+    /// Opens the app's history for reading only, for the command line and for agents.
+    public init(reading url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ToolError("There is no history yet. Open Agent Monitor once first.") }
+        var config = Configuration()
+        config.readonly = true
+        config.busyMode = .timeout(5)
+        pool = try DatabasePool(path: url.path, configuration: config)
+        guard try pool.read(Self.migrator.hasCompletedMigrations) else { throw ToolError("The history is from another version. Open Agent Monitor once to update it.") }
+        archive = try Archive(url: url.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"), readonly: true)
     }
 
     private static var migrator: DatabaseMigrator {
@@ -96,6 +108,17 @@ public final class Store: @unchecked Sendable {
                     CREATE INDEX events_unkept ON events(id) WHERE kept = 0;
                     ALTER TABLE alerts ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
                     UPDATE alerts SET seen = 1;
+                    """)
+        }
+        m.registerMigration("v5") { db in
+            // `listed` is the cost at published prices, or as the agent recorded it; `cost` also follows prices the user sets.
+            try db.execute(
+                sql: """
+                    ALTER TABLE usage ADD COLUMN listed REAL;
+                    UPDATE usage SET listed = cost;
+                    CREATE TABLE prices(model TEXT PRIMARY KEY, input REAL NOT NULL, write REAL NOT NULL, read REAL NOT NULL, output REAL NOT NULL) WITHOUT ROWID;
+                    CREATE TABLE deliveries(id INTEGER PRIMARY KEY, ts REAL NOT NULL, webhook TEXT NOT NULL, title TEXT NOT NULL, attempts INTEGER NOT NULL, problem TEXT);
+                    ALTER TABLE sessions ADD COLUMN machine TEXT NOT NULL DEFAULT '';
                     """)
         }
         return m
@@ -255,7 +278,7 @@ public final class Store: @unchecked Sendable {
             compactions: r["compactions"], tokensIn: r["input"] ?? 0, tokensCached: r["cached"] ?? 0,
             tokensOut: r["output"] ?? 0, cost: r["cost"], toolCalls: r["calls"] ?? 0,
             toolErrors: r["errors"] ?? 0, subagents: r["subagents"] ?? 0, copiedCalls: r["copied"] ?? 0,
-            billing: (r["billing"] as String?).flatMap(Billing.init(rawValue:)) ?? .unknown)
+            billing: (r["billing"] as String?).flatMap(Billing.init(rawValue:)) ?? .unknown, machine: r["machine"])
     }
 
     public func context(session: String) throws -> ContextBreakdown? {

@@ -117,7 +117,8 @@ struct DashboardView: View {
             DetailsLink { nav.page = .processes }
         } content: {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: viewport.width >= 1700 ? 6 : 3), spacing: 10) {
-                ForEach(AgentClient.allCases) { c in
+                // Codex takes a place only once it is in use, so six tiles still fit the page.
+                ForEach(AgentClient.allCases.filter { c in c != .codex || model.byClient[c] != nil || model.sessions.contains { $0.client == c } }) { c in
                     AgentTile(client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
                               samples: model.byClient[c] ?? [], top: max(20, peak * 1.1))
                 }
@@ -277,6 +278,7 @@ struct UsageChartPanel: View {
 
 /// A session in a list: who, what, how full.
 struct SessionLine: View {
+    @Environment(AppModel.self) private var model
     let session: SessionRow
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -288,7 +290,7 @@ struct SessionLine: View {
                     if session.status != .ended { StatusPill(session: session) }
                 }
                 HStack(spacing: 4) {
-                    Text("\(session.project) · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
+                    Text("\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project) · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     if session.contextTokens > 0 { Text("\(Format.tokens(session.contextTokens)) context").fixedSize() }
                 }

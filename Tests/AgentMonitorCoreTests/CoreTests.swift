@@ -136,7 +136,7 @@ private func result(error: Bool = false) -> String {
     let large = Pricing.cost(model: "claude-haiku-5-5", input: 50_000, write5m: 0, write1h: 0, read: 50_001, output: 0)
     #expect(abs(small! - 0.01) < 1e-9)
     #expect(abs(large! - (0.025 + 50_001 * 0.05 / 1e6)) < 1e-9)
-    #expect(Pricing.cost(model: "gemini-4-neon-high", input: 1, write5m: 0, write1h: 0, read: 0, output: 1) == nil)
+    #expect(Pricing.cost(model: "no-such-model", input: 1, write5m: 0, write1h: 0, read: 0, output: 1) == nil)
     #expect(Pricing.contextWindow(model: "claude-opus-4-5") == 200_000)
     #expect(Pricing.contextWindow(model: "claude-opus-5-6") == 1_000_000)
     #expect(Pricing.contextWindow(model: "claude-haiku-4-5-20251001") == 200_000)
