@@ -128,17 +128,36 @@ public struct AlertEngine: Sendable {
         return fired
     }
 
+    /// The alert in a few words, for the kinds that are about one agent.
+    static func headline(_ k: AlertKind, _ name: String) -> String {
+        switch k {
+        case .needsYou: "\(name) needs you"
+        case .stuck: "\(name) may be stuck"
+        case .failures: "\(name) keeps failing"
+        case .cpu: "\(name) is using a lot of CPU"
+        case .memory: "\(name) is using a lot of memory"
+        case .context: "\(name) is close to compacting"
+        case .cost: "Daily cost limit reached"
+        }
+    }
+
+    /// An invented alert that shows what one of this kind looks like.
+    public static func example(_ k: AlertKind, settings s: AlertSettings) -> FiredAlert {
+        let r = AlertReading(kind: k, key: "example", name: "Fix the login page", session: k == .cost ? nil : "claudeCode:example", value: k == .needsYou ? 0 : s.limit(k))
+        return describe(r, settings: s, now: .now)
+    }
+
     private static func describe(_ r: AlertReading, settings s: AlertSettings, now: Date) -> FiredAlert {
         func n(_ v: Double, _ digits: Int = 0) -> String { v.formatted(.number.precision(.fractionLength(0...digits))) }
         let (title, body): (String, String) = switch r.kind {
-        case .cpu: ("\(r.name) is using a lot of CPU", "\(n(r.value))% of one core, over your \(n(s.cpuPercent))% limit for \(n(r.kind.hold / 60)) minutes.")
-        case .memory: ("\(r.name) is using a lot of memory", "\(n(r.value, 1)) GB, over your \(n(s.memoryGB, 1)) GB limit.")
-        case .context: ("\(r.name) is close to compacting", "Its context is \(n(r.value))% of the way to its limit. Wrap up or start a new session to keep the details.")
+        case .cpu: (headline(.cpu, r.name), "\(n(r.value))% of one core, over your \(n(s.cpuPercent))% limit for \(n(r.kind.hold / 60)) minutes.")
+        case .memory: (headline(.memory, r.name), "\(n(r.value, 1)) GB, over your \(n(s.memoryGB, 1)) GB limit.")
+        case .context: (headline(.context, r.name), "Its context is \(n(r.value))% of the way to its limit. Wrap up or start a new session to keep the details.")
         case .cost: s.costIncludesPlan == true
             ? ("Agents have used $\(n(r.value, 2)) today at API prices", "Your daily limit is $\(n(s.dailyCost, 2)). Usage covered by a plan is included.")
             : ("API charges have reached $\(n(r.value, 2)) today", "Your daily limit is $\(n(s.dailyCost, 2)), estimated at list prices.")
-        case .stuck: ("\(r.name) may be stuck", "It is marked as working but has done nothing for \(n(r.value.rounded(.down))) minutes.")
-        case .failures: ("\(r.name) keeps failing", "\(n(r.value)) calls failed in the last \(n(AlertSettings.failureWindow / 60)) minutes.")
+        case .stuck: (headline(.stuck, r.name), "It is marked as working but has done nothing for \(n(r.value.rounded(.down))) minutes.")
+        case .failures: (headline(.failures, r.name), "\(n(r.value)) calls failed in the last \(n(AlertSettings.failureWindow / 60)) minutes.")
         case .needsYou: (r.name, "")
         }
         return FiredAlert(ts: now, kind: r.kind, key: r.key, session: r.session, title: title, body: body)

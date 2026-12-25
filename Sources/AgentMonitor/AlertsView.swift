@@ -98,6 +98,7 @@ struct AlertsView: View {
                         if k != AlertKind.allCases.last { Divider() }
                     }
                 }
+                WebhooksPanel()
                 Panel("Recent alerts", symbol: "clock") {
                     if model.unseenAlerts > 0 { Button("Mark All as Seen") { Task { await model.markSeen() } }.controlSize(.small) }
                 } content: {

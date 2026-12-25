@@ -3,7 +3,8 @@
 # Agent Monitor
 
 A native macOS app that shows what the AI agents on this Mac are doing: their conversations, tool calls,
-context, tokens, cost, subagents, and the CPU, memory and power they use. Everything stays on the Mac.
+context, tokens, cost, subagents, and the CPU, memory and power they use. Everything stays on the Mac unless you
+add a webhook, look inside a marketplace or install something.
 
 ## Launch
 
@@ -75,6 +76,16 @@ Context is measured against the size where the agent usually compacts, which can
 "Stuck agent" needs a status the agent reports itself, so it covers Claude Code only. It stays quiet while anything the
 agent started is using the CPU. "Repeated failures" counts tool calls and API requests that fail within 10 minutes.
 Alerts stay marked until you open them or mark them as seen; a "Needs you" alert clears once you answer.
+
+### Webhooks
+
+The Alerts page can also send alerts to Slack, Discord, Microsoft Teams, ntfy or any address that accepts JSON. Nothing is
+sent until you add one. Create an incoming webhook at the service, paste its address and use Send Test.
+
+- **What is sent:** the kind of alert, the agent's name and the figures behind it. Never prompts, replies or commands. Session names are often the first words of a prompt, so they are sent only if you turn that on.
+- **The address:** kept in your login Keychain, because anyone who has it can post there. It is saved through Apple's `security` tool, so other programs running as you could read it too.
+- **Failures:** a message is tried three times over about 35 seconds, then the Alerts page shows why it was not sent. Redirects are not followed.
+- **Other services** receive `event`, `title`, `message`, `text`, `time` and, when known, `agent`.
 
 ## Finding your way
 

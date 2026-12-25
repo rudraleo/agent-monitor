@@ -48,6 +48,7 @@ import SwiftUI
     private var base: [SessionRow] = []
 
     @ObservationIgnored let alerts = Alerts()
+    let webhooks = Webhooks()
     @ObservationIgnored private var listener: HookListener?
     @ObservationIgnored private var requests: [String: AttentionRequest] = [:]
 
@@ -78,6 +79,7 @@ import SwiftUI
     private func fire(_ fired: [FiredAlert]) async {
         guard !fired.isEmpty else { return }
         fired.forEach(alerts.post)
+        if !AppModel.isTestRun { webhooks.send(fired) }
         _ = await query { try $0.record(fired) }
         await alertsDidChange()
     }

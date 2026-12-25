@@ -13,6 +13,17 @@ import SwiftUI
         let wanted = (ProcessInfo.processInfo.environment["AGENTMON_SIZE"] ?? "1500x1500").split(separator: "x").compactMap { Double($0) }
         let size = wanted.count == 2 ? NSSize(width: wanted[0], height: wanted[1]) : NSSize(width: 1500, height: 1500)
         NSApp.windows.first { $0.title == "Agent Monitor" }?.setFrame(NSRect(origin: .zero, size: size), display: true)
+        // AGENTMON_WEBHOOK=http://127.0.0.1:port/ adds a webhook to a stand-in server and sends it one of each alert.
+        if AppModel.isTestRun, let s = ProcessInfo.processInfo.environment["AGENTMON_WEBHOOK"], let u = try? Webhook.address(s) {
+            var good = Webhook(), bad = Webhook()
+            (good.name, good.service, good.kinds) = ("My service", .other, Set(AlertKind.allCases))
+            (bad.name, bad.service) = ("Team channel", .slack)
+            try? await model.webhooks.save(good, address: u)
+            try? await model.webhooks.save(bad, address: u.appendingPathComponent("gone"))
+            model.webhooks.send(AlertKind.allCases.map { AlertEngine.example($0, settings: model.alertSettings) })
+            await sheet(dir, "Webhook-new", WebhookSheet(original: Webhook(), isNew: true).environment(model))
+            await sheet(dir, "Webhook-edit", WebhookSheet(original: good, isNew: false).environment(model))
+        }
         for page in Page.allCases where page != .sessions {
             nav.page = page
             await save(dir, page.rawValue)
