@@ -6,6 +6,8 @@ import SwiftUI
 /// page and session section, and one on-device answer, then quits. Does nothing otherwise.
 @MainActor enum Snapshot {
     static func runIfAsked(nav: Navigation, model: AppModel, extensions x: ExtensionsModel) async {
+        // AGENTMON_PAGE=<name> opens on that page and keeps the full pace, for measuring it.
+        if AppModel.isTestRun, let p = ProcessInfo.processInfo.environment["AGENTMON_PAGE"].flatMap(Page.init(rawValue:)) { nav.page = p }
         guard let dir = ProcessInfo.processInfo.environment["AGENTMON_SNAPSHOT"] else { return }
         if ProcessInfo.processInfo.environment["AGENTMON_DARK"] != nil { NSApp.appearance = NSAppearance(named: .darkAqua) }
         try? await Task.sleep(for: .seconds(6))

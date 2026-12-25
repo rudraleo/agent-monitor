@@ -121,6 +121,15 @@ public final class Store: @unchecked Sendable {
                     ALTER TABLE sessions ADD COLUMN machine TEXT NOT NULL DEFAULT '';
                     """)
         }
+        m.registerMigration("v6") { db in
+            // These hold every column that the session list and the tool totals add up, so neither reads the events themselves.
+            try db.execute(
+                sql: """
+                    DROP INDEX events_tool;
+                    CREATE INDEX events_tool ON events(tool, ts, copied, status, duration_ms, session) WHERE kind = 'tool';
+                    CREATE INDEX events_calls ON events(session, status, copied) WHERE kind = 'tool';
+                    """)
+        }
         return m
     }
 
@@ -497,7 +506,7 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    public struct Totals: Sendable {
+    public struct Totals: Sendable, Equatable {
         public var cost = 0.0, tokens = 0, output = 0, toolCalls = 0, toolErrors = 0
         public init() {}
     }

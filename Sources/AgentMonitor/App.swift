@@ -51,13 +51,19 @@ struct AgentMonitorApp: App {
         MenuBarExtra {
             MenuPanel().environment(model).environment(nav)
         } label: {
-            // Sessions waiting for an answer replace the working count.
-            let working = model.live.filter { $0.status == .working }.count
-            let asking = model.live.filter { $0.status == .needsYou }.count
-            if asking > 0 { Image(systemName: "exclamationmark.bubble.fill") } else { Image(nsImage: working > 0 ? BrandMark.menuBarWorking : BrandMark.menuBarIdle) }
-            Text("\(asking > 0 ? asking : working)")
+            MenuLabel(model: model)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// A view of its own, so a new count doesn't rebuild every window.
+private struct MenuLabel: View {
+    let model: AppModel
+    var body: some View {
+        // Sessions waiting for an answer replace the working count.
+        if model.asking > 0 { Image(systemName: "exclamationmark.bubble.fill") } else { Image(nsImage: model.working > 0 ? BrandMark.menuBarWorking : BrandMark.menuBarIdle) }
+        Text("\(model.asking > 0 ? model.asking : model.working)")
     }
 }
 

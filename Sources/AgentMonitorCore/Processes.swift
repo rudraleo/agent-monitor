@@ -31,6 +31,8 @@ public final class ProcessSampler: @unchecked Sendable {
 
     private var meters: [Int32: Meter] = [:]
     private var kinds: [String: AgentClient?] = [:]
+    /// Looking up a path is the slowest part of a sample. A process that becomes another program gets a new `comm`.
+    private var paths: [Int32: (started: Double, comm: String, path: String)] = [:]
     private var labels: [Int32: (started: Double, name: String, role: String)] = [:]
     private let timebase: Double = {
         var t = mach_timebase_info_data_t()
@@ -99,6 +101,7 @@ public final class ProcessSampler: @unchecked Sendable {
                     watts: watts, threads: i.threads))
         }
         meters = nextMeters
+        paths = paths.filter { all[$0.key] != nil }
         labels = labels.filter { nextMeters[$0.key] != nil }
         return result
     }
@@ -115,16 +118,21 @@ public final class ProcessSampler: @unchecked Sendable {
                 proc_pid_rusage(pid, RUSAGE_INFO_V6, $0)
             }
         }
-        var buf = [CChar](repeating: 0, count: 4096)
-        let path = proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : ""
         let comm = withUnsafeBytes(of: t.pbsd.pbi_comm) {
             String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        let started = Double(t.pbsd.pbi_start_tvsec) + Double(t.pbsd.pbi_start_tvusec) / 1e6
+        let path: String
+        if let p = paths[pid], p.started == started, p.comm == comm { path = p.path } else {
+            var buf = [CChar](repeating: 0, count: 4096)
+            path = proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : ""
+            paths[pid] = (started, comm, path)
         }
         // Task times are in Mach ticks, not nanoseconds, on Apple silicon.
         let ticks = Double(t.ptinfo.pti_total_user + t.ptinfo.pti_total_system)
         return Info(
             ppid: Int32(t.pbsd.pbi_ppid),
-            started: Double(t.pbsd.pbi_start_tvsec) + Double(t.pbsd.pbi_start_tvusec) / 1e6,
+            started: started,
             cpuNanos: UInt64(ticks * timebase),
             memory: ok == 0 ? ru.ri_phys_footprint : t.ptinfo.pti_resident_size,
             energy: ok == 0 ? ru.ri_energy_nj : 0, threads: Int(t.ptinfo.pti_threadnum),

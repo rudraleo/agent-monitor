@@ -107,6 +107,42 @@ struct CardLabel: View {
     }
 }
 
+/// A small line without axes. Drawn directly, as a full chart costs far more and these change all the time.
+struct Sparkline: View, Equatable {
+    let times: [Double]
+    let values: [Double]
+    let top: Double
+    let tint: Color
+    var isFilled = false
+    /// How many seconds the width stands for, ending at the newest value; nil fits the line.
+    var span: Double?
+
+    var body: some View {
+        ZStack {
+            if isFilled { Line(sparkline: self, isArea: true).fill(tint.opacity(0.10)) }
+            Line(sparkline: self, isArea: false).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+    }
+
+    private struct Line: Shape {
+        let sparkline: Sparkline
+        let isArea: Bool
+        func path(in r: CGRect) -> Path {
+            let s = sparkline
+            guard let first = s.times.first, let last = s.times.last, s.times.count > 1, last > first else { return Path() }
+            let width = s.span ?? last - first, start = last - width, h = r.height - 2
+            func x(_ t: Double) -> Double { max(0, (t - start) / width) * r.width }
+            return Path { p in
+                p.addLines(zip(s.times, s.values).map { CGPoint(x: x($0), y: 1 + h * (1 - min(max($1 / s.top, 0), 1))) })
+                guard isArea else { return }
+                p.addLine(to: CGPoint(x: x(last), y: r.height))
+                p.addLine(to: CGPoint(x: x(first), y: r.height))
+                p.closeSubpath()
+            }
+        }
+    }
+}
+
 struct MetricCard: View {
     let label: String
     let value: String
@@ -122,13 +158,8 @@ struct MetricCard: View {
                 Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             if samples.count > 1 {
-                Chart(samples, id: \.0) { s in
-                    LineMark(x: .value("Time", s.0), y: .value(label, s.1))
-                        .foregroundStyle(tint).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    AreaMark(x: .value("Time", s.0), y: .value(label, s.1)).foregroundStyle(tint.opacity(0.10))
-                }
-                .chartXAxis(.hidden).chartYAxis(.hidden)
-                .chartYScale(domain: 0...max(samples.map(\.1).max() ?? 1, 0.001) * 1.1)
+                Sparkline(times: samples.map(\.0.timeIntervalSince1970), values: samples.map(\.1), top: max(samples.map(\.1).max() ?? 1, 0.001) * 1.1, tint: tint, isFilled: true)
+                .equatable()
                 .frame(height: 44)
                 .accessibilityHidden(true)
             }

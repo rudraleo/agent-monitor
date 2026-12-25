@@ -49,6 +49,7 @@ struct Companion: View {
     @State private var bubble: String?
     @State private var question = ""
     @State private var mood = Mood.asleep
+    @State private var line = ""
 
     var body: some View {
         @Bindable var nav = nav
@@ -57,7 +58,7 @@ struct Companion: View {
             if let bubble, !nav.companionOpen {
                 Text(bubble).font(.callout).padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: 240)
                     .fixedSize(horizontal: false, vertical: true)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(.regularMaterial)).allowsHitTesting(false)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)).stroke(.quaternary)).allowsHitTesting(false)
                     .padding(.bottom, 26).transition(.opacity)
             }
             if !isLeft { lion }
@@ -67,8 +68,10 @@ struct Companion: View {
         .task {
             while !Task.isCancelled {
                 let now = Mood.of(model)
-                if now != mood { mood = now; await say(now.line(model)) }
-                try? await Task.sleep(for: .seconds(1))
+                let text = now.line(model)
+                if text != line { line = text }
+                if now != mood { mood = now; await say(text) }
+                try? await Task.sleep(for: .seconds(2), tolerance: .milliseconds(500))
             }
         }
     }
@@ -82,7 +85,7 @@ struct Companion: View {
     private var lion: some View {
         @Bindable var nav = nav
         return Button { nav.companionOpen.toggle() } label: { LionView(mood: mood, gaze: gaze, still: still).frame(width: 64, height: 60) }
-            .buttonStyle(.plain).accessibilityLabel("Leo. \(mood.line(model))").help("Leo (⌘B)")
+            .buttonStyle(.plain).accessibilityLabel("Leo. \(line)").help("Leo (⌘B)")
             .popover(isPresented: $nav.companionOpen, arrowEdge: .top) { panel }
             .contextMenu {
                 Button(isLeft ? "Move to the Right" : "Move to the Left") { isLeft.toggle() }

@@ -14,7 +14,7 @@ struct DashboardView: View {
     @State private var activity: [EventRow] = []
     @State private var viewport = CGSize(width: 1800, height: 1000)
 
-    private static let gap: CGFloat = 16
+    fileprivate static let gap: CGFloat = 16
     private var wide: Bool { viewport.width >= 1440 }
     /// Shown only when there is height to spare; the Activity page has all of it.
     private var showsActivity: Bool { wide && viewport.height >= 1200 }
@@ -23,9 +23,9 @@ struct DashboardView: View {
         ScrollView {
             HStack(alignment: .top, spacing: Self.gap) {
                 VStack(spacing: Self.gap) {
-                    header
-                    cards
-                    agents
+                    DashboardHeader(range: $range)
+                    DashboardCards(hourly: hourly)
+                    DashboardAgents(columns: viewport.width >= 1700 ? 6 : 3)
                     if wide {
                         HStack(spacing: Self.gap) { flow; usage }
                             .environment(\.panelFills, true)
@@ -37,7 +37,7 @@ struct DashboardView: View {
                     if showsActivity { latest.environment(\.panelFills, true) }
                 }
                 VStack(spacing: Self.gap) {
-                    liveSessions
+                    DashboardSessions()
                     topTools.environment(\.panelFills, true)
                 }
                 .frame(width: 330)
@@ -47,19 +47,27 @@ struct DashboardView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
-        .task(id: ReloadKey(input: range, revision: model.revision)) {
+        .task(id: ReloadKey(input: "\(range)\(showsActivity)", revision: model.revision)) {
             let r = range
-            series = await model.query { try $0.usageSeries(since: r.since, bucket: r.bucket, metric: .cost) } ?? []
-            tools = await model.query { try $0.toolStats(since: r.since) } ?? []
-            byAgent = await model.query { try $0.usage(since: r.since, by: .client) } ?? []
-            byProject = await model.query { try $0.usage(since: r.since, by: .project) } ?? []
-            hourly = await tokensByHour()
-            activity = await model.query { store in
+            // Equal results are not assigned, so nothing is drawn again for them.
+            let series = await model.query { try $0.usageSeries(since: r.since, bucket: r.bucket, metric: .cost) } ?? []
+            if series != self.series { self.series = series }
+            let tools = await model.query { try $0.toolStats(since: r.since) } ?? []
+            if tools != self.tools { self.tools = tools }
+            let byAgent = await model.query { try $0.usage(since: r.since, by: .client) } ?? []
+            if byAgent != self.byAgent { self.byAgent = byAgent }
+            let byProject = await model.query { try $0.usage(since: r.since, by: .project) } ?? []
+            if byProject != self.byProject { self.byProject = byProject }
+            let hourly = await tokensByHour()
+            if !hourly.elementsEqual(self.hourly, by: ==) { self.hourly = hourly }
+            guard showsActivity else { return }
+            let activity: [EventRow] = await model.query { store in
                 var f = Store.EventFilter()
                 f.kinds = [.prompt, .reply, .tool, .plan, .compaction, .error]
                 f.limit = 40
                 return try store.events(f)
             } ?? []
+            if activity != self.activity { self.activity = activity }
         }
     }
 
@@ -73,57 +81,6 @@ struct DashboardView: View {
 
     private var usage: some View {
         UsageChartPanel(title: "Usage at API prices, by model", points: series, bucket: range.bucket, metric: .cost) { nav.page = .usage }
-    }
-
-    private var header: some View {
-        HStack(alignment: .bottom) {
-            BrandMark().frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("AI agents on this Mac").font(.headline)
-                Text("\(model.live.count) open sessions, \(model.processes.count) processes")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if !model.health.isEmpty {
-                let score = Health.score(model.health)
-                Button { nav.page = .activity } label: { Pill(text: "Health \(score)", tint: HealthLevel.tint(score)) }
-                    .buttonStyle(.plain).help("\(HealthLevel.word(score)), over the last 7 days. See what it is made of.").padding(.trailing, 6)
-            }
-            RangePicker(range: $range)
-        }
-    }
-
-    private var cards: some View {
-        let now = model.now
-        let working = model.live.filter { $0.status == .working }.count
-        let billing = model.todayBilling
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap), count: 4), spacing: Self.gap) {
-            MetricCard(label: "Working", value: "\(working)", detail: "of \(model.live.count) open", tint: Palette.good)
-            MetricCard(label: "Tool calls today", value: model.today.toolCalls.formatted(), detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
-            MetricCard(label: "API charges today", value: Format.cost(billing.api), detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
-            MetricCard(label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices", tint: Palette.magenta)
-            MetricCard(label: "Tokens today", value: Format.tokens(model.today.tokens), detail: "by hour", tint: Palette.tokens, samples: hourly)
-            MetricCard(label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, last hour", tint: Palette.cpu, samples: model.recent.map { ($0.ts, $0.cpu) })
-            MetricCard(label: "Memory", value: Format.bytes(UInt64(now.memory)), detail: "last hour", tint: Palette.memory, samples: model.recent.map { ($0.ts, $0.memory) })
-            MetricCard(label: "Power", value: Format.watts(now.watts), detail: "CPU energy, last hour", tint: Palette.power, samples: model.recent.map { ($0.ts, $0.watts) })
-        }
-    }
-
-    private var agents: some View {
-        // One scale for every tile, so their lines can be compared.
-        let peak = model.byClient.values.joined().map(\.cpu).max() ?? 0
-        return Panel("Agents", symbol: "terminal") {
-            Text("CPU over the last 5 minutes, same scale").font(.caption).foregroundStyle(.secondary)
-            DetailsLink { nav.page = .processes }
-        } content: {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: viewport.width >= 1700 ? 6 : 3), spacing: 10) {
-                // Codex takes a place only once it is in use, so six tiles still fit the page.
-                ForEach(AgentClient.allCases.filter { c in c != .codex || model.byClient[c] != nil || model.sessions.contains { $0.client == c } }) { c in
-                    AgentTile(client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
-                              samples: model.byClient[c] ?? [], top: max(20, peak * 1.1))
-                }
-            }
-        }
     }
 
     @ViewBuilder private var flow: some View {
@@ -155,15 +112,6 @@ struct DashboardView: View {
         }
     }
 
-    private var liveSessions: some View {
-        Panel("Open sessions", symbol: "bolt.horizontal") { DetailsLink { nav.page = .sessions } } content: {
-            if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
-            ForEach(model.live.prefix(8)) { s in
-                Button { nav.open(session: s.id) } label: { SessionLine(session: s) }.buttonStyle(.plain)
-            }
-        }
-    }
-
     private var topTools: some View {
         Panel("Most used tools", symbol: "wrench.and.screwdriver") { DetailsLink { nav.page = .tools } } content: {
             let most = Double(tools.first?.calls ?? 1)
@@ -184,6 +132,89 @@ struct DashboardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// The parts that change every two seconds are views of their own, so the charts beside them are left alone.
+private struct DashboardHeader: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigation.self) private var nav
+    @Binding var range: Range
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            BrandMark().frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("AI agents on this Mac").font(.headline)
+                Text("\(model.live.count) open sessions, \(model.processes.count) processes")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !model.health.isEmpty {
+                let score = Health.score(model.health)
+                Button { nav.page = .activity } label: { Pill(text: "Health \(score)", tint: HealthLevel.tint(score)) }
+                    .buttonStyle(.plain).help("\(HealthLevel.word(score)), over the last 7 days. See what it is made of.").padding(.trailing, 6)
+            }
+            RangePicker(range: $range)
+        }
+    }
+}
+
+private struct DashboardCards: View {
+    @Environment(AppModel.self) private var model
+    let hourly: [(Date, Double)]
+
+    var body: some View {
+        let now = model.now
+        let working = model.live.filter { $0.status == .working }.count
+        let billing = model.todayBilling
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DashboardView.gap), count: 4), spacing: DashboardView.gap) {
+            MetricCard(label: "Working", value: "\(working)", detail: "of \(model.live.count) open", tint: Palette.good)
+            MetricCard(label: "Tool calls today", value: model.today.toolCalls.formatted(), detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
+            MetricCard(label: "API charges today", value: Format.cost(billing.api), detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
+            MetricCard(label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices", tint: Palette.magenta)
+            MetricCard(label: "Tokens today", value: Format.tokens(model.today.tokens), detail: "by hour", tint: Palette.tokens, samples: hourly)
+            MetricCard(label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, last hour", tint: Palette.cpu, samples: model.recent.map { ($0.ts, $0.cpu) })
+            MetricCard(label: "Memory", value: Format.bytes(UInt64(now.memory)), detail: "last hour", tint: Palette.memory, samples: model.recent.map { ($0.ts, $0.memory) })
+            MetricCard(label: "Power", value: Format.watts(now.watts), detail: "CPU energy, last hour", tint: Palette.power, samples: model.recent.map { ($0.ts, $0.watts) })
+        }
+    }
+}
+
+private struct DashboardAgents: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigation.self) private var nav
+    let columns: Int
+
+    var body: some View {
+        // One scale for every tile, so their lines can be compared.
+        let peak = model.byClient.values.joined().map(\.cpu).max() ?? 0
+        return Panel("Agents", symbol: "terminal") {
+            Text("CPU over the last 5 minutes, same scale").font(.caption).foregroundStyle(.secondary)
+            DetailsLink { nav.page = .processes }
+        } content: {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+                // Codex takes a place only once it is in use, so six tiles still fit the page.
+                ForEach(AgentClient.allCases.filter { c in c != .codex || model.byClient[c] != nil || model.sessions.contains { $0.client == c } }) { c in
+                    AgentTile(client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
+                              samples: model.byClient[c] ?? [], top: max(20, peak * 1.1))
+                }
+            }
+        }
+    }
+}
+
+private struct DashboardSessions: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigation.self) private var nav
+
+    var body: some View {
+        Panel("Open sessions", symbol: "bolt.horizontal") { DetailsLink { nav.page = .sessions } } content: {
+            if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
+            ForEach(model.live.prefix(8)) { s in
+                Button { nav.open(session: s.id) } label: { SessionLine(session: s) }.buttonStyle(.plain)
             }
         }
     }

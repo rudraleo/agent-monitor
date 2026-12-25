@@ -19,6 +19,32 @@ import SwiftUI
     private(set) var alertError: String?
     /// Goes up whenever new transcript rows are stored, so views know to query again.
     private(set) var revision = 0
+    /// Open sessions that are working, and that wait for an answer.
+    private(set) var working = 0
+    private(set) var asking = 0
+
+    // MARK: Pace
+
+    /// Counts changes to the history, seen by views or not.
+    @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var viewsAreBehind = false
+
+    /// Whether any window or the menu bar panel can be seen. The menu bar icon itself doesn't count.
+    private var isWatched: Bool {
+        ProcessInfo.processInfo.environment["AGENTMON_SNAPSHOT"] != nil || ProcessInfo.processInfo.environment["AGENTMON_PAGE"] != nil
+            || NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) && !$0.className.contains("StatusBar") }
+    }
+    /// Two seconds, or six when nobody is looking. Permission alerts come through the hook and don't wait for this.
+    private func pause() async {
+        for _ in 0..<3 {
+            try? await Task.sleep(for: .seconds(2), tolerance: .milliseconds(300))
+            if isWatched { return }
+        }
+    }
+    private func historyChanged() {
+        changes += 1
+        if isWatched { revision += 1 } else { viewsAreBehind = true }
+    }
 
     /// The model that holds each colour position, saved so colours survive a restart.
     private(set) var colorSlots = UserDefaults.standard.stringArray(forKey: "modelColors") ?? []
@@ -94,7 +120,7 @@ import SwiftUI
                 return try store.sessions(planSince: planSince)
             }
         } catch { return error.localizedDescription }
-        revision += 1
+        historyChanged()
         return nil
     }
 
@@ -203,7 +229,8 @@ import SwiftUI
         }
         Task { await indexLoop(store) }
         if !AppModel.isTestRun { Task { await syncLoop() } }
-        await sampleLoop(store)
+        // Not part of the window's own task, which ends when the window closes.
+        Task { await sampleLoop(store) }
     }
 
     private func assignColors(_ uses: [ModelUse]) {
@@ -246,16 +273,17 @@ import SwiftUI
                         for m in gone { try store.remove(m, from: Machines()) }
                     }
                     removedMachines.removeAll { gone.contains($0) }
-                    if !gone.isEmpty { base = await offMain { (try? store.sessions()) ?? [] }; revision += 1 }
+                    if !gone.isEmpty { base = await offMain { (try? store.sessions()) ?? [] }; historyChanged() }
                 }
                 let p = try await offMainThrowing { try indexer.update(budget: 256 << 20) }
-                progress = p
-                error = p.failures.first.map { "Could not read \(($0.key as NSString).lastPathComponent): \($0.value)" }
+                if progress != p { progress = p }
+                let problem = p.failures.first.map { "Could not read \(($0.key as NSString).lastPathComponent): \($0.value)" }
+                if error != problem { error = problem }
                 if p.changed {
                     let planSince = account?.assumedFrom
                     base = try await offMainThrowing { try store.sessions(planSince: planSince) }
                     assignColors(try await offMainThrowing { try store.models() })
-                    revision += 1
+                    historyChanged()
                 }
                 if p.bytesLeft > 0 { continue }
                 historyIsCurrent = true
@@ -269,7 +297,7 @@ import SwiftUI
             } catch {
                 self.error = "Reading agent history failed: \(error.localizedDescription)"
             }
-            try? await Task.sleep(for: .seconds(2))
+            await pause()
         }
     }
 
@@ -277,14 +305,29 @@ import SwiftUI
         let sampler = ProcessSampler()
         let watcher = BillingWatcher()
         _ = await offMain { sampler.sample() }
-        var tick = 0
+        var last: [String: Date] = [:]
+        /// True once every `seconds`, however long the pauses are.
+        func due(_ what: String, _ seconds: Double) -> Bool {
+            let now = Date()
+            if let d = last[what], now.timeIntervalSince(d) < seconds - 0.5, now >= d { return false }
+            last[what] = now
+            return true
+        }
+        var counted = -1, countedDay = Date.distantPast
+        var failures: [String: Int] = [:]
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(2))
+            await pause()
+            if viewsAreBehind, isWatched { viewsAreBehind = false; revision += 1 }
             let base = self.base
             let requests = self.requests
-            let record = tick % 5 == 0
-            let prune = tick % 1800 == 0
-            if tick % 30 == 0 { account = await offMain { ClaudeAccount.current() } }
+            let record = due("record", 10)
+            let prune = due("prune", 3600)
+            // Today's totals only change with the history, the day, or slowly with time.
+            let changes = self.changes, today = Calendar.current.startOfDay(for: .now)
+            let slowly = due("totals", 30)
+            let count = slowly || changes != counted || today != countedDay
+            (counted, countedDay) = (changes, today)
+            if due("account", 60) { account = await offMain { ClaudeAccount.current() } }
             let account = self.account
             let result = await offMain {
                 let answered = requests.values.filter { (try? store.hasProgress(session: $0.session, since: $0.at)) == true }
@@ -306,33 +349,39 @@ import SwiftUI
                 }
                 if prune { try? store.pruneSamples(olderThan: now.addingTimeInterval(-14 * 86400)) }
                 let learned = record && watcher.observe(sessions: joined.sessions, processes: joined.processes, account: account, store: store)
-                let day = Calendar.current.startOfDay(for: now)
-                let failures = (try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow))) ?? [:]
-                return (joined, answered, try? store.totals(since: day), try? store.billing(since: day, planSince: account?.assumedFrom), learned, failures)
+                guard count else { return (joined, answered, nil as Store.Totals?, nil as BillingSplit?, learned, nil as [String: Int]?) }
+                return (joined, answered, try? store.totals(since: today), try? store.billing(since: today, planSince: account?.assumedFrom), learned,
+                        try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow)))
             }
-            tick += 1
-            sessions = result.0.sessions
-            noticeChanges()
+            if sessions != result.0.sessions {
+                sessions = result.0.sessions
+                noticeChanges()
+                let w = sessions.filter { $0.status == .working }.count, a = sessions.filter { $0.status == .needsYou }.count
+                if w != working { working = w }
+                if a != asking { asking = a }
+            }
             for r in result.1 where self.requests[r.session] == r {
                 self.requests[r.session] = nil
                 alerts.clearNeedsYou(r.session)
                 _ = await query { try $0.markAnswered(session: r.session) }
                 await alertsDidChange()
             }
-            processes = result.0.processes
-            if let t = result.2 { today = t }
-            if let b = result.3 { todayBilling = b }
+            if processes != result.0.processes { processes = result.0.processes }
+            if let t = result.2, t != self.today { self.today = t }
+            if let b = result.3, b != todayBilling { todayBilling = b }
+            if let f = result.5 { failures = f }
             if result.4 {
                 self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
-                revision += 1
+                historyChanged()
             }
             let readings = AlertEngine.readings(
                 sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
-                failures: result.5, historyIsCurrent: historyIsCurrent)
+                failures: failures, historyIsCurrent: historyIsCurrent)
             await fire(engine.evaluate(readings, settings: alertSettings))
-            if tick % 30 == 2 {
+            if due("health", 60) {
                 let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
-                health = Health.checks(f, open: live, unseen: unseenAlerts)
+                let checks = Health.checks(f, open: live, unseen: unseenAlerts)
+                if checks != health { health = checks }
             }
             now = ResourceSample(
                 ts: .now, cpu: processes.reduce(0) { $0 + $1.cpu },

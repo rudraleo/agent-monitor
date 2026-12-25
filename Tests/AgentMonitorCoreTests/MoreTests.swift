@@ -363,3 +363,24 @@ private func cost(_ s: Store, _ model: String) throws -> Double? {
         #expect(codex.arguments == ["resume", "--model", "m", "-c", "model_reasoning_effort=high", "--ask-for-approval", "untrusted", "id-1"])
     }
 }
+
+@Suite struct SpeedTests {
+    /// The queries that run after every new event must not read the events themselves.
+    @Test func totalsComeFromIndexesAlone() throws {
+        let dir = try temporary("speed")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let s = try Store(url: dir.appendingPathComponent("h.sqlite"))
+        let plans = try s.pool.read { db in
+            try ["SELECT session, COUNT(*) calls, SUM(status = 'error') errors, SUM(copied) copied FROM events WHERE kind = 'tool' GROUP BY session",
+                 "SELECT tool, COUNT(*) calls, SUM(status = 'error') errors, AVG(duration_ms) av, MAX(ts) last FROM events WHERE kind = 'tool' AND ts >= 1 AND (session = NULL OR (NULL IS NULL AND copied = 0)) GROUP BY tool"]
+                .map { try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + $0).map { $0["detail"] as String }.joined() }
+        }
+        #expect(plans[0].contains("COVERING INDEX events_calls") && plans[1].contains("COVERING INDEX events_tool"), "\(plans)")
+    }
+
+    @Test func aSecondSampleFindsTheSameProcesses() {
+        let s = ProcessSampler(), a = s.sample(), b = s.sample()
+        let names = Dictionary(a.map { ($0.pid, $0.name) }, uniquingKeysWith: { x, _ in x })
+        for p in b where names[p.pid] != nil { #expect(names[p.pid] == p.name) }
+    }
+}

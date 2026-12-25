@@ -115,13 +115,8 @@ struct AgentTile: View {
                     }
                 }
             }
-            Chart(samples) { s in
-                LineMark(x: .value("Time", s.ts), y: .value("CPU", min(s.cpu, top))).foregroundStyle(Palette.cpu)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            }
-            .chartXScale(domain: Date.now.addingTimeInterval(-300)...Date.now)
-            .chartYScale(domain: 0...top)
-            .chartXAxis(.hidden).chartYAxis(.hidden)
+            Sparkline(times: samples.map(\.ts.timeIntervalSince1970), values: samples.map(\.cpu), top: top, tint: Palette.cpu, span: 300)
+            .equatable()
             .frame(height: 34)
             .overlay(alignment: .bottom) { Palette.gridline.frame(height: 1) }
             HStack(alignment: .top, spacing: 6) {
