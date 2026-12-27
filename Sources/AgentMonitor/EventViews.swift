@@ -276,6 +276,9 @@ struct UsageView: View {
     @State private var series: [UsagePoint] = []
     @State private var rows: [UsageGroup] = []
     @State private var split = BillingSplit()
+    // The range the loaded figures belong to.
+    @State private var from = Date.distantPast
+    @State private var bucket = 86400.0
 
     private struct Key: Equatable { var r: Range; var m: Store.UsageMetric; var g: Store.Grouping }
 
@@ -288,7 +291,7 @@ struct UsageView: View {
                 RangePicker(range: $range)
             }
             BillingPanel(split: split)
-            UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, bucket: range.bucket, metric: metric)
+            UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric)
             HStack {
                 Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).fixedSize()
@@ -310,10 +313,12 @@ struct UsageView: View {
         .padding(16)
         .task(id: ReloadKey(input: Key(r: range, m: metric, g: group), revision: model.revision)) {
             let (r, m, g) = (range, metric, group)
-            series = await model.query { try $0.usageSeries(since: r.since, bucket: r.bucket, metric: m) } ?? []
+            let since = r.since
+            let loaded = await model.query { try $0.usageSeries(since: since, bucket: r.bucket, metric: m) } ?? []
+            (series, from, bucket) = (loaded, since, r.bucket)
             rows = await model.query { try $0.usage(since: r.since, by: g) } ?? []
-            let from = model.account?.assumedFrom
-            split = await model.query { try $0.billing(since: r.since, planSince: from) } ?? BillingSplit()
+            let planSince = model.account?.assumedFrom
+            split = await model.query { try $0.billing(since: r.since, planSince: planSince) } ?? BillingSplit()
         }
     }
 }

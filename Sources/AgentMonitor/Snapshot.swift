@@ -26,6 +26,8 @@ import SwiftUI
             await sheet(dir, "Webhook-new", WebhookSheet(original: Webhook(), isNew: true).environment(model))
             await sheet(dir, "Webhook-edit", WebhookSheet(original: good, isNew: false).environment(model))
         }
+        await charts(dir)
+        if ProcessInfo.processInfo.environment["AGENTMON_ONLY"] == "charts" { return NSApp.terminate(nil) }
         for page in Page.allCases where page != .sessions {
             nav.page = page
             await save(dir, page.rawValue)
@@ -119,6 +121,34 @@ import SwiftUI
         report += "\(brief)\n\nanswer in \(Date().timeIntervalSince(start)) s: \(answer)\n"
         try? report.write(toFile: "\(dir)/ask.txt", atomically: true, encoding: .utf8)
         NSApp.terminate(nil)
+    }
+
+    /// The dashboard in every range, then with a pretend pointer over each row of charts.
+    private static func charts(_ dir: String) async {
+        for r in Range.allCases {
+            UserDefaults.standard.set(r.rawValue, forKey: "dashboardRange")
+            try? await Task.sleep(for: .seconds(2))
+            await save(dir, "Dashboard-\(r.rawValue)")
+        }
+        guard let w = NSApp.windows.first(where: { $0.title == "Agent Monitor" }), let root = w.contentView?.superview else { return }
+        // AGENTMON_POINTER=600,400;900,300 gives the places, counted from the top left of the window.
+        let places = (ProcessInfo.processInfo.environment["AGENTMON_POINTER"] ?? "").split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
+        let frame = w.frame
+        for (i, p) in places.enumerated() where p.count == 2 {
+            w.setFrame(frame, display: true)
+            let at = NSPoint(x: p[0], y: root.bounds.height - p[1])
+            guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, eventNumber: i, clickCount: 0, pressure: 0) else { continue }
+            w.acceptsMouseMovedEvents = true
+            w.sendEvent(e)
+            func areas(_ v: NSView) -> [NSTrackingArea] { v.trackingAreas + v.subviews.flatMap(areas) }
+            var asked = Set<ObjectIdentifier>()
+            for a in areas(root) {
+                guard let o = a.owner as? NSObject, asked.insert(ObjectIdentifier(o)).inserted, o.responds(to: #selector(NSResponder.mouseMoved(with:))) else { continue }
+                o.perform(#selector(NSResponder.mouseMoved(with:)), with: e)
+            }
+            await save(dir, "Pointer-\(i)")
+        }
     }
 
     /// Uses the palette through the window's own key handling, as a person would.

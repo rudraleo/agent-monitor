@@ -551,9 +551,11 @@ public final class Store: @unchecked Sendable {
     }
 
     public func samples(key: String, since: Date, points: Int = 240) throws -> [ResourceSample] {
-        let bucket = max(5, Date().timeIntervalSince(since) / Double(points))
-        return try pool.read { db in
-            try Row.fetchAll(
+        try pool.read { db in
+            // Readings may start long after the range does, and the detail follows what there is.
+            let first = try Double.fetchOne(db, sql: "SELECT MIN(ts) FROM samples WHERE key = ?", arguments: [key]) ?? 0
+            let bucket = max(5, (Date().timeIntervalSince1970 - max(first, since.timeIntervalSince1970)) / Double(points))
+            return try Row.fetchAll(
                 db,
                 sql: """
                     SELECT AVG(ts) t, AVG(cpu) c, AVG(memory) m, AVG(watts) w FROM samples

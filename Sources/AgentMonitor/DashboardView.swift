@@ -1,5 +1,4 @@
 import AgentMonitorCore
-import Charts
 import SwiftUI
 
 struct DashboardView: View {
@@ -10,31 +9,41 @@ struct DashboardView: View {
     @State private var tools: [ToolStat] = []
     @State private var byAgent: [UsageGroup] = []
     @State private var byProject: [UsageGroup] = []
-    @State private var hourly: [(Date, Double)] = []
+    @State private var tokens: [TokenBucket] = []
+    @State private var resources: [ResourceSample] = []
+    /// The range the loaded figures belong to.
+    @State private var loaded = Range.week
+    @State private var from = Date.distantPast
+    @State private var minute = 0
     @State private var activity: [EventRow] = []
     @State private var viewport = CGSize(width: 1800, height: 1000)
 
     fileprivate static let gap: CGFloat = 16
     private var wide: Bool { viewport.width >= 1440 }
     /// Shown only when there is height to spare; the Activity page has all of it.
-    private var showsActivity: Bool { wide && viewport.height >= 1200 }
+    private var showsActivity: Bool { wide && viewport.height >= 1210 }
+
+    /// Height left once every widget has its usual size, shared by the two rows of small charts.
+    private var spare: CGFloat { showsActivity ? ((viewport.height - 1210) / 2).rounded() : 0 }
 
     var body: some View {
         ScrollView {
             HStack(alignment: .top, spacing: Self.gap) {
                 VStack(spacing: Self.gap) {
                     DashboardHeader(range: $range)
-                    DashboardCards(hourly: hourly)
-                    DashboardAgents(columns: viewport.width >= 1700 ? 6 : 3)
+                    DashboardCards(range: loaded, tokens: tokens, resources: resources, chartHeight: min(200, 40 + spare))
+                    DashboardAgents(columns: wide ? 6 : 3, chartHeight: min(160, 32 + spare))
                     if wide {
                         HStack(spacing: Self.gap) { flow; usage }
                             .environment(\.panelFills, true)
                             .frame(minHeight: 330, maxHeight: showsActivity ? 420 : .infinity)
+                            .layoutPriority(1)
                     } else {
                         flow
                         usage
                     }
-                    if showsActivity { latest.environment(\.panelFills, true) }
+                    // A few rows, and more only once the charts are as tall as is useful.
+                    if showsActivity { latest.environment(\.panelFills, true).frame(minHeight: 240, maxHeight: .infinity) }
                 }
                 VStack(spacing: Self.gap) {
                     DashboardSessions()
@@ -47,19 +56,26 @@ struct DashboardView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
-        .task(id: ReloadKey(input: "\(range)\(showsActivity)", revision: model.revision)) {
+        .task(id: range) { await followResources() }
+        .task(id: ReloadKey(input: "\(range)\(showsActivity)\(minute)", revision: model.revision)) {
             let r = range
             // Equal results are not assigned, so nothing is drawn again for them.
-            let series = await model.query { try $0.usageSeries(since: r.since, bucket: r.bucket, metric: .cost) } ?? []
+            let since = r.since
+            let series = await model.query { try $0.usageSeries(since: since, bucket: r.bucket, metric: .cost) } ?? []
+            let tokens = await model.query { Self.buckets(try $0.usageSeries(since: since, bucket: r.bucket, metric: .total), since: since, size: r.bucket) } ?? []
+            guard !Task.isCancelled else { return }
             if series != self.series { self.series = series }
+            if tokens != self.tokens { self.tokens = tokens }
+            if loaded != r { loaded = r }
+            // The axis only moves on when a new bucket starts.
+            let start = Axis.buckets(from: since, to: since, size: r.bucket).first?.start ?? since
+            if r == .all { if from != since { from = since } } else if start != from { from = start }
             let tools = await model.query { try $0.toolStats(since: r.since) } ?? []
             if tools != self.tools { self.tools = tools }
             let byAgent = await model.query { try $0.usage(since: r.since, by: .client) } ?? []
             if byAgent != self.byAgent { self.byAgent = byAgent }
             let byProject = await model.query { try $0.usage(since: r.since, by: .project) } ?? []
             if byProject != self.byProject { self.byProject = byProject }
-            let hourly = await tokensByHour()
-            if !hourly.elementsEqual(self.hourly, by: ==) { self.hourly = hourly }
             guard showsActivity else { return }
             let activity: [EventRow] = await model.query { store in
                 var f = Store.EventFilter()
@@ -71,16 +87,32 @@ struct DashboardView: View {
         }
     }
 
-    /// Tokens in each hour since midnight, with quiet hours as zero.
-    private func tokensByHour() async -> [(Date, Double)] {
-        let midnight = Calendar.current.startOfDay(for: .now)
-        let points = await model.query { try $0.usageSeries(since: midnight, bucket: 3600, metric: .total) } ?? []
-        let sums = Dictionary(grouping: points) { Int($0.ts.timeIntervalSince(midnight) / 3600) }.mapValues { $0.reduce(0) { $0 + $1.value } }
-        return (0...max(0, Int(Date.now.timeIntervalSince(midnight) / 3600))).map { (midnight.addingTimeInterval(Double($0) * 3600), sums[$0] ?? 0) }
+    /// Tokens in each bucket of the range, with quiet ones as zero.
+    nonisolated private static func buckets(_ points: [UsagePoint], since: Date, size: TimeInterval) -> [TokenBucket] {
+        guard let first = points.map(\.ts).min() else { return [] }
+        let all = Axis.buckets(from: since == .distantPast ? first : since, to: .now, size: size)
+        var sums = Array(repeating: 0.0, count: all.count)
+        for p in points { if let i = Axis.index(of: p.ts.addingTimeInterval(size / 2), in: all) { sums[i] += p.value } }
+        return zip(all, sums).map { TokenBucket(start: $0.start, tokens: $1) }
+    }
+
+    /// CPU, memory and power over the range, read again as often as one point of the line lasts.
+    private func followResources() async {
+        let r = range
+        while !Task.isCancelled {
+            let since = r.since
+            // The last hour is already in memory, and grows with every reading.
+            let rows = r == .hour ? [] : await model.query { try $0.samples(key: "all", since: since) } ?? []
+            guard !Task.isCancelled else { return }
+            if rows != resources { resources = rows }
+            try? await Task.sleep(for: .seconds(r == .hour || r == .day ? 60 : 300))
+            guard !Task.isCancelled else { return }
+            minute += 1
+        }
     }
 
     private var usage: some View {
-        UsageChartPanel(title: "Usage at API prices, by model", points: series, bucket: range.bucket, metric: .cost) { nav.page = .usage }
+        UsageChartPanel(title: "Usage at API prices, by model", points: series, from: from, bucket: loaded.bucket, metric: .cost) { nav.page = .usage }
     }
 
     @ViewBuilder private var flow: some View {
@@ -137,6 +169,8 @@ struct DashboardView: View {
     }
 }
 
+private struct TokenBucket: Equatable, Sendable { var start: Date, tokens: Double }
+
 // The parts that change every two seconds are views of their own, so the charts beside them are left alone.
 private struct DashboardHeader: View {
     @Environment(AppModel.self) private var model
@@ -164,21 +198,29 @@ private struct DashboardHeader: View {
 
 private struct DashboardCards: View {
     @Environment(AppModel.self) private var model
-    let hourly: [(Date, Double)]
+    let range: Range
+    let tokens: [TokenBucket]
+    let resources: [ResourceSample]
+    let chartHeight: CGFloat
 
     var body: some View {
         let now = model.now
         let working = model.live.filter { $0.status == .working }.count
         let billing = model.todayBilling
+        let resources = range == .hour ? model.recent : resources
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DashboardView.gap), count: 4), spacing: DashboardView.gap) {
             MetricCard(label: "Working", value: "\(working)", detail: "of \(model.live.count) open", tint: Palette.good)
             MetricCard(label: "Tool calls today", value: model.today.toolCalls.formatted(), detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
             MetricCard(label: "API charges today", value: Format.cost(billing.api), detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
             MetricCard(label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices", tint: Palette.magenta)
-            MetricCard(label: "Tokens today", value: Format.tokens(model.today.tokens), detail: "by hour", tint: Palette.tokens, samples: hourly)
-            MetricCard(label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, last hour", tint: Palette.cpu, samples: model.recent.map { ($0.ts, $0.cpu) })
-            MetricCard(label: "Memory", value: Format.bytes(UInt64(now.memory)), detail: "last hour", tint: Palette.memory, samples: model.recent.map { ($0.ts, $0.memory) })
-            MetricCard(label: "Power", value: Format.watts(now.watts), detail: "CPU energy, last hour", tint: Palette.power, samples: model.recent.map { ($0.ts, $0.watts) })
+            MetricCard(label: "Tokens", value: Format.tokens(Int(tokens.reduce(0) { $0 + $1.tokens })), detail: range.phrase, tint: Palette.tokens,
+                       chart: TrendChart(times: tokens.map(\.start.timeIntervalSince1970), values: tokens.map(\.tokens), measure: .tokens, tint: Palette.tokens, height: chartHeight, bucket: range.bucket))
+            MetricCard(label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, now", tint: Palette.cpu,
+                       chart: TrendChart(samples: resources, \.cpu, measure: .cpu, tint: Palette.cpu, height: chartHeight))
+            MetricCard(label: "Memory", value: Format.bytes(UInt64(now.memory)), detail: "now", tint: Palette.memory,
+                       chart: TrendChart(samples: resources, \.memory, measure: .memory, tint: Palette.memory, height: chartHeight))
+            MetricCard(label: "Power", value: Format.watts(now.watts), detail: "CPU energy, now", tint: Palette.power,
+                       chart: TrendChart(samples: resources, \.watts, measure: .power, tint: Palette.power, height: chartHeight))
         }
     }
 }
@@ -187,6 +229,7 @@ private struct DashboardAgents: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigation.self) private var nav
     let columns: Int
+    let chartHeight: CGFloat
 
     var body: some View {
         // One scale for every tile, so their lines can be compared.
@@ -199,7 +242,7 @@ private struct DashboardAgents: View {
                 // Codex takes a place only once it is in use, so six tiles still fit the page.
                 ForEach(AgentClient.allCases.filter { c in c != .codex || model.byClient[c] != nil || model.sessions.contains { $0.client == c } }) { c in
                     AgentTile(client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
-                              samples: model.byClient[c] ?? [], top: max(20, peak * 1.1))
+                              samples: model.byClient[c] ?? [], top: max(20, peak * 1.1), chartHeight: chartHeight)
                 }
             }
         }
@@ -215,93 +258,6 @@ private struct DashboardSessions: View {
             if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
             ForEach(model.live.prefix(8)) { s in
                 Button { nav.open(session: s.id) } label: { SessionLine(session: s) }.buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-struct UsageChartPanel: View {
-    let title: String
-    let points: [UsagePoint]
-    let bucket: TimeInterval
-    let metric: Store.UsageMetric
-    var details: (() -> Void)?
-
-    @Environment(AppModel.self) private var model
-    @Environment(\.panelFills) private var fills
-
-    private struct Block: Identifiable {
-        var id: String { "\(ts.timeIntervalSince1970)-\(slot)" }
-        var ts: Date, slot: Int, from: Double, to: Double
-    }
-
-    private func label(_ v: Double) -> String { metric == .cost ? Format.cost(v) : Format.tokens(Int(v)) }
-    private func slot(_ m: String) -> Int { model.colorSlots.firstIndex(of: m) ?? Palette.series.count }
-    private var unit: Calendar.Component { bucket < 86400 ? .hour : .day }
-
-    /// Stacked in palette order, which is what keeps touching colours distinct.
-    private var blocks: [Block] {
-        let calendar = Calendar.current
-        let columns = Dictionary(grouping: points) { calendar.dateInterval(of: unit, for: $0.ts)?.start ?? $0.ts }
-        return columns.flatMap { ts, ps in
-            var base = 0.0
-            return Dictionary(grouping: ps) { slot($0.series) }.sorted { $0.key < $1.key }.map { s, ps in
-                let from = base
-                base += ps.reduce(0) { $0 + $1.value }
-                return Block(ts: ts, slot: s, from: from, to: base)
-            }
-        }
-    }
-
-    private var legend: [(slot: Int, name: String, value: Double)] {
-        Dictionary(grouping: points) { slot($0.series) }.sorted { $0.key < $1.key }.map { s, ps in
-            let names = Set(ps.map(\.series))
-            return (s, s < Palette.series.count ? Format.model(names.first ?? "") : names.count == 1 ? Format.model(names.first ?? "") : "\(names.count) others",
-                    ps.reduce(0) { $0 + $1.value })
-        }
-    }
-
-    var body: some View {
-        Panel(title, symbol: "chart.bar") {
-            Text(label(points.reduce(0) { $0 + $1.value })).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-            if let details { DetailsLink(action: details) }
-        } content: {
-            if points.isEmpty {
-                ContentUnavailableView("No usage in this range", systemImage: "chart.bar").frame(maxWidth: .infinity, minHeight: 200, maxHeight: fills ? .infinity : 200)
-            } else {
-                let blocks = blocks
-                let columns = Set(blocks.map(\.ts)).count
-                let top = blocks.map(\.to).max() ?? 1
-                let width: MarkDimension = columns > 14 ? .ratio(0.6) : .fixed(24)
-                Chart {
-                    ForEach(blocks) { b in
-                        BarMark(x: .value("Time", b.ts, unit: unit), yStart: .value("From", b.from), yEnd: .value(metric.rawValue, b.to), width: width)
-                            .foregroundStyle(Palette.color(slot: b.slot))
-                    }
-                    // A thin gap between touching blocks, unless a block is too small to spare it.
-                    ForEach(blocks.filter { $0.from > 0 && $0.to - $0.from > top * 0.02 }) { b in
-                        RectangleMark(x: .value("Time", b.ts, unit: unit), y: .value("Gap", b.from), width: width, height: .fixed(2))
-                            .foregroundStyle(Color(nsColor: .windowBackgroundColor))
-                    }
-                }
-                .chartXAxis { AxisMarks { _ in AxisValueLabel() } }
-                .chartYAxis {
-                    AxisMarks { v in
-                        AxisGridLine().foregroundStyle(Palette.gridline)
-                        AxisValueLabel { if let d = v.as(Double.self) { Text(metric == .cost ? d.formatted(.currency(code: "USD").precision(.fractionLength(d < 10 && d != d.rounded() ? 2 : 0))) : label(d)) } }
-                    }
-                }
-                .frame(minHeight: fills ? 150 : 220, maxHeight: fills ? .infinity : 220)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), alignment: .leading)], alignment: .leading, spacing: 5) {
-                    ForEach(legend, id: \.slot) { l in
-                        HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2).fill(Palette.color(slot: l.slot)).frame(width: 10, height: 10)
-                            Text(l.name).lineLimit(1)
-                            Text(label(l.value)).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
-                    }
-                }
             }
         }
     }
@@ -364,6 +320,6 @@ struct MenuPanel: View {
             }
         }
         .padding(14).frame(width: 440)
-        .task { await model.run() }
+        .task { Appearance.applySaved(); await model.run() }
     }
 }

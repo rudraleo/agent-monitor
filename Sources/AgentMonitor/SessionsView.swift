@@ -229,9 +229,9 @@ struct SessionOverview: View {
                 } content: {
                     if samples.count > 1 {
                         HStack(spacing: 12) {
-                            MetricCard(label: "CPU", value: Format.cpu(session.cpu), tint: Palette.cpu, samples: samples.map { ($0.ts, $0.cpu) })
-                            MetricCard(label: "Memory", value: Format.bytes(session.memory), tint: Palette.memory, samples: samples.map { ($0.ts, $0.memory) })
-                            MetricCard(label: "Power", value: Format.watts(session.watts), tint: Palette.power, samples: samples.map { ($0.ts, $0.watts) })
+                            MetricCard(label: "CPU", value: Format.cpu(session.cpu), tint: Palette.cpu, chart: TrendChart(samples: samples, \.cpu, measure: .cpu, tint: Palette.cpu))
+                            MetricCard(label: "Memory", value: Format.bytes(session.memory), tint: Palette.memory, chart: TrendChart(samples: samples, \.memory, measure: .memory, tint: Palette.memory))
+                            MetricCard(label: "Power", value: Format.watts(session.watts), tint: Palette.power, chart: TrendChart(samples: samples, \.watts, measure: .power, tint: Palette.power))
                         }
                     } else {
                         Text(session.pid == nil ? "This session is not linked to a running process." : "Collecting the first readings.")
@@ -336,13 +336,31 @@ struct ContextView: View {
                             }
                         }
                         .chartYScale(domain: 0...max(series.map(\.value).max() ?? 1, Double(session.contextLimit)) * 1.15)
-                        .chartXAxis { AxisMarks { _ in AxisValueLabel() } }
+                        .chartXAxis {
+                            let isLong = series[series.count - 1].ts.timeIntervalSince(series[0].ts) > 20 * 3600
+                            AxisMarks(preset: .aligned, values: .automatic(desiredCount: 5)) { v in
+                                AxisTick(length: 3)
+                                AxisValueLabel {
+                                    if let d = v.as(Date.self) { Text(d, format: isLong ? .dateTime.month().day().hour() : .dateTime.hour().minute()).fixedSize() }
+                                }
+                            }
+                        }
                         .chartYAxis {
                             AxisMarks { v in
                                 AxisGridLine().foregroundStyle(Palette.gridline)
                                 AxisValueLabel { if let d = v.as(Double.self) { Text(Format.tokens(Int(d))) } }
                             }
                         }
+                        .chartOverlay { proxy in
+                            ChartPointer(proxy: proxy) { date in
+                                // Each request holds until the next one, as the line shows.
+                                guard let p = series.last(where: { $0.ts <= date }) ?? series.first else { return nil }
+                                let full = session.contextLimit > 0 ? ", \(Int((p.value / Double(session.contextLimit) * 100).rounded()))% of the limit" : ""
+                                return ChartReading(from: p.ts, to: p.ts, title: p.ts.formatted(.dateTime.day().month().hour().minute()),
+                                                    rows: [.init(name: "Context\(full)", value: Format.tokens(Int(p.value)), tint: Palette.context)])
+                            }
+                        }
+                        .zIndex(1)
                         .frame(height: 180)
                     }
                 }

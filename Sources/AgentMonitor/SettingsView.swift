@@ -63,10 +63,14 @@ struct GeneralPage: View {
 }
 
 private struct GeneralSection: View {
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var status = SMAppService.mainApp.status
     @State private var error: String?
     var body: some View {
         Section("General") {
+            Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { appearance.apply() }
             Toggle(isOn: Binding(get: { status == .enabled || status == .requiresApproval }, set: set)) {
                 Text("Open at login")
                 Text("Alerts only work while Agent Monitor is running.")

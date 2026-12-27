@@ -16,6 +16,7 @@ struct AgentMonitorApp: App {
                 .environment(extensions)
                 .environment(runs)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in runs.stopAll() }
+                .onAppear { Appearance.applySaved() }
                 .task {
                     model.alerts.onOpen = { id in
                         if id.isEmpty { nav.page = .alerts } else { nav.open(session: id) }

@@ -115,6 +115,9 @@ Status is estimated and there is no CPU, memory or "needs you" for them.
 
 ## Finding your way
 
+Point at any chart to read its exact figures. The range buttons on the Dashboard change every chart there except the agent tiles, which always show the last
+five minutes. CPU, memory and power readings are kept for 14 days, so longer ranges show those. Settings > General switches between light, dark and the Mac's own setting.
+
 Leo, the lion in the corner, naps when nothing runs and tells you when something needs you. Command-B talks to it; right-click moves or hides it.
 Sounds are in Settings, and off to begin with.
 

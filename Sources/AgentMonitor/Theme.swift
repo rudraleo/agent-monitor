@@ -1,5 +1,4 @@
 import AgentMonitorCore
-import Charts
 import SwiftUI
 
 // Card, label and spacing values follow Mac Performance Monitor's MetricCard and
@@ -23,6 +22,24 @@ enum Format {
         return Duration.milliseconds(Int(min(v, 1e12))).formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))
     }
     static func model(_ m: String) -> String { m.isEmpty ? "Unknown model" : m.replacingOccurrences(of: "claude-", with: "") }
+}
+
+/// Light, dark, or whatever the Mac uses. Set on the whole app, so every window and the menu bar panel follow it.
+enum Appearance: String, CaseIterable, Identifiable {
+    case system = "System", light = "Light", dark = "Dark"
+    var id: String { rawValue }
+    static let key = "appearance"
+
+    @MainActor func apply() {
+        NSApp.appearance = switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+    @MainActor static func applySaved() {
+        (UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .system).apply()
+    }
 }
 
 extension AgentClient {
@@ -107,48 +124,12 @@ struct CardLabel: View {
     }
 }
 
-/// A small line without axes. Drawn directly, as a full chart costs far more and these change all the time.
-struct Sparkline: View, Equatable {
-    let times: [Double]
-    let values: [Double]
-    let top: Double
-    let tint: Color
-    var isFilled = false
-    /// How many seconds the width stands for, ending at the newest value; nil fits the line.
-    var span: Double?
-
-    var body: some View {
-        ZStack {
-            if isFilled { Line(sparkline: self, isArea: true).fill(tint.opacity(0.10)) }
-            Line(sparkline: self, isArea: false).stroke(tint, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        }
-    }
-
-    private struct Line: Shape {
-        let sparkline: Sparkline
-        let isArea: Bool
-        func path(in r: CGRect) -> Path {
-            let s = sparkline
-            guard let first = s.times.first, let last = s.times.last, s.times.count > 1, last > first else { return Path() }
-            let width = s.span ?? last - first, start = last - width, h = r.height - 2
-            func x(_ t: Double) -> Double { max(0, (t - start) / width) * r.width }
-            return Path { p in
-                p.addLines(zip(s.times, s.values).map { CGPoint(x: x($0), y: 1 + h * (1 - min(max($1 / s.top, 0), 1))) })
-                guard isArea else { return }
-                p.addLine(to: CGPoint(x: x(last), y: r.height))
-                p.addLine(to: CGPoint(x: x(first), y: r.height))
-                p.closeSubpath()
-            }
-        }
-    }
-}
-
 struct MetricCard: View {
     let label: String
     let value: String
     var detail = ""
     var tint: Color = .accentColor
-    var samples: [(Date, Double)] = []
+    var chart: TrendChart?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -157,12 +138,7 @@ struct MetricCard: View {
                 Text(value).font(.title3.monospacedDigit().weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            if samples.count > 1 {
-                Sparkline(times: samples.map(\.0.timeIntervalSince1970), values: samples.map(\.1), top: max(samples.map(\.1).max() ?? 1, 0.001) * 1.1, tint: tint, isFilled: true)
-                .equatable()
-                .frame(height: 44)
-                .accessibilityHidden(true)
-            }
+            if let chart, chart.times.count > 1 { chart.equatable() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card()
@@ -244,17 +220,28 @@ struct ContextBar: View {
 }
 
 enum Range: String, CaseIterable, Identifiable {
-    case day = "24 hours", week = "7 days", month = "30 days", all = "All"
+    case hour = "1 hour", day = "24 hours", week = "7 days", month = "30 days", all = "All"
     var id: String { rawValue }
     var since: Date {
         switch self {
+        case .hour: .now.addingTimeInterval(-3600)
         case .day: .now.addingTimeInterval(-86400)
         case .week: Calendar.current.startOfDay(for: .now.addingTimeInterval(-6 * 86400))
         case .month: Calendar.current.startOfDay(for: .now.addingTimeInterval(-29 * 86400))
         case .all: .distantPast
         }
     }
-    var bucket: TimeInterval { self == .day ? 3600 : 86400 }
+    var bucket: TimeInterval { self == .hour ? 300 : self == .day ? 3600 : 86400 }
+    /// The range in a sentence, with the size of one bar.
+    var phrase: String {
+        switch self {
+        case .hour: "last hour, every 5 minutes"
+        case .day: "last 24 hours, by hour"
+        case .week: "last 7 days, by day"
+        case .month: "last 30 days, by day"
+        case .all: "all history, by day"
+        }
+    }
 }
 
 struct RangePicker: View {

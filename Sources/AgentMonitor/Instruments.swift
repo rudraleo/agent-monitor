@@ -93,6 +93,7 @@ struct AgentTile: View {
     let open: [SessionRow]
     let samples: [ResourceSample]
     let top: Double
+    var chartHeight: CGFloat = 32
 
     private var status: (text: String, tint: Color?) {
         let asking = open.filter { $0.status == .needsYou }.count, working = open.filter { $0.status == .working }.count
@@ -115,10 +116,7 @@ struct AgentTile: View {
                     }
                 }
             }
-            Sparkline(times: samples.map(\.ts.timeIntervalSince1970), values: samples.map(\.cpu), top: top, tint: Palette.cpu, span: 300)
-            .equatable()
-            .frame(height: 34)
-            .overlay(alignment: .bottom) { Palette.gridline.frame(height: 1) }
+            TrendChart(samples: samples, \.cpu, measure: .cpu, tint: Palette.cpu, height: chartHeight, isFilled: false, top: top, span: 300).equatable()
             HStack(alignment: .top, spacing: 6) {
                 fact("CPU", running ? Format.cpu(processes.reduce(0) { $0 + $1.cpu }) : "–")
                 fact("Memory", running ? Format.bytes(processes.reduce(0) { $0 + $1.memory }) : "–")
