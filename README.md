@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/rudraleo/agent-monitor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/rudraleo/agent-monitor/actions/workflows/test.yml)
 [![Latest release](https://img.shields.io/github/v/release/rudraleo/agent-monitor?label=release)](https://github.com/rudraleo/agent-monitor/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/rudraleo/agent-monitor/total)](https://github.com/rudraleo/agent-monitor/releases)
+[![Downloads](https://img.shields.io/github/downloads/rudraleo/agent-monitor/total?label=downloads)](https://github.com/rudraleo/agent-monitor/releases)
 [![Stars](https://img.shields.io/github/stars/rudraleo/agent-monitor?style=flat)](https://github.com/rudraleo/agent-monitor/stargazers)
 
 [![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)](#install)
