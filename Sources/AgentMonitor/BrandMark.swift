@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Three agents' lines meeting at one point you watch.
-/// The numbers match the drawings in docs/brand; change both together.
+/// The numbers match the drawing in Resources/icon.svg; change both together.
 struct BrandMark: View {
     private static let box = CGRect(x: 190, y: 188, width: 648, height: 648)
 

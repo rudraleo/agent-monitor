@@ -97,7 +97,7 @@ private struct GeneralSection: View {
     }
 }
 
-/// There is no published download yet, so an update means building the source folder again.
+/// A copy built on this Mac updates by building its source folder again. A downloaded one is replaced by hand.
 private struct UpdateSection: View {
     private let source = SourceBuild(Bundle.main.infoDictionary)
     @State private var changed: Bool?
@@ -118,7 +118,7 @@ private struct UpdateSection: View {
                 }
                 if let error { Text(error).foregroundStyle(Palette.critical).textSelection(.enabled) }
             } else {
-                Text("The folder this app was built from isn't on this Mac, so it can't update itself.").foregroundStyle(.secondary)
+                Text("This copy can't update itself. To update, download the new version and replace the app in Applications.").foregroundStyle(.secondary)
             }
         }
         .task {

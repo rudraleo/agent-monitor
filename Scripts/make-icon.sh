@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Turns docs/brand/icon.svg into Resources/AppIcon.icns.
+# Turns Resources/icon.svg into Resources/AppIcon.icns.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -24,6 +24,6 @@ for points in [128, 256, 512] {
     }
 }
 SWIFT
-xcrun swift "$TMP/render.swift" docs/brand/icon.svg "$TMP/AppIcon.iconset"
+xcrun swift "$TMP/render.swift" Resources/icon.svg "$TMP/AppIcon.iconset"
 iconutil -c icns "$TMP/AppIcon.iconset" -o Resources/AppIcon.icns
 echo "Wrote Resources/AppIcon.icns"

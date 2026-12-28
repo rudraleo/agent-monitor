@@ -2,3 +2,5 @@
 build/
 .DS_Store
 .idea/
+# Private notes, kept on this Mac only
+/docs/

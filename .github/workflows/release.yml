@@ -1,0 +1,45 @@
+# Pushing a tag such as v0.1.0 builds the DMG and puts it in a draft release, which you check and publish.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  dmg:
+    runs-on: xcode-27
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that the tag matches the app's version
+        run: test "$TAG" = "v$(plutil -extract CFBundleShortVersionString raw -o - Resources/Info.plist)"
+      - run: swift test
+      - name: Get the signing certificate ready, if there is one
+        env:
+          SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
+          SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
+          SIGN_CERTIFICATE_PASSWORD: ${{ secrets.SIGN_CERTIFICATE_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          if [ -z "$SIGN_IDENTITY" ]; then echo "No certificate, so the DMG will not be notarized."; exit 0; fi
+          KEYCHAIN="$RUNNER_TEMP/sign.keychain-db"
+          PASSWORD="$(uuidgen)"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -t 7200 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN"
+          printf %s "$SIGN_CERTIFICATE" | base64 -D > "$RUNNER_TEMP/sign.p12"
+          security import "$RUNNER_TEMP/sign.p12" -k "$KEYCHAIN" -P "$SIGN_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/sign.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" > /dev/null
+          xcrun notarytool store-credentials agent-monitor --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD"
+          echo "SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+          echo "NOTARY_PROFILE=agent-monitor" >> "$GITHUB_ENV"
+      - name: Build the DMG
+        run: DEVELOPER_DIR="$(xcode-select -p)" Scripts/dmg.sh
+      - run: gh release create "$TAG" build/*.dmg build/*.sha256 --draft --verify-tag --generate-notes --title "Agent Monitor ${TAG#v}"

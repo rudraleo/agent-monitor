@@ -1,4 +1,4 @@
-<img src="docs/brand/icon.svg" width="96" alt="">
+<img src="Resources/icon.svg" width="96" alt="">
 
 # Agent Monitor
 
@@ -6,22 +6,30 @@ A native macOS app that shows what the AI agents on this Mac are doing: their co
 context, tokens, cost, subagents, and the CPU, memory and power they use. Everything stays on the Mac unless you
 add a webhook, look inside a marketplace or install something.
 
-## Launch
+## Install
+
+Needs macOS 26 or later.
+
+1. Open `Agent-Monitor-<version>.dmg` from this repository's Releases page and drag Agent Monitor to Applications.
+2. Open it. Unless the release says it is notarized, macOS blocks it the first time: go to System Settings > Privacy & Security,
+   scroll down and choose Open Anyway. The button is there for about an hour after you try to open the app.
+
+Or build it yourself, which macOS does not block:
 
     Scripts/bundle.sh --install  # build, copy to /Applications and open
 
-After that, open it like any app: Spotlight, Launchpad or `open -a "Agent Monitor"`. Closing the window leaves it running
-in the menu bar, which alerts need; use Quit in the menu bar panel to stop it. To start it at login, turn on
-Open at login in Settings (Command-comma). Settings also builds a new version when the source folder has changed;
-running the same command again does that too.
+Closing the window leaves the app running in the menu bar, which alerts need; use Quit in the menu bar panel to stop it. To start it at login, turn on
+Open at login in Settings (Command-comma). A copy you built can also update itself there when its source folder has changed;
+a downloaded one is updated by replacing it with the new version.
 
 For development:
 
     Scripts/bundle.sh --run      # build and open "build/Agent Monitor.app"
     swift test                   # core tests
     swift run agentmon status    # check the data layer without the app
+    Scripts/dmg.sh               # make the DMG for other people
 
-Needs Xcode 27 and macOS 26 or later. If `xcode-select -p` points at the command line tools, set
+Building needs Xcode 27. If `xcode-select -p` points at the command line tools, set
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 
 ## Layout
@@ -72,6 +80,7 @@ Set `AGENTMON_LIVE=1` when running `swift test` to also install and remove a rea
 Needs you, high CPU, high memory, context nearly full and daily cost. Limits are on the Alerts page.
 Context is measured against the size where the agent usually compacts, which can be far below the model's window.
 "Needs you" relies on one Claude Code hook: `Scripts/claude-hook.py install` adds it and `remove` takes it out.
+In a downloaded copy the script is inside the app: `python3 "/Applications/Agent Monitor.app/Contents/Resources/claude-hook.py" install`.
 
 "Stuck agent" needs a status the agent reports itself, so it covers Claude Code only. It stays quiet while anything the
 agent started is using the CPU. "Repeated failures" counts tool calls and API requests that fail within 10 minutes.
@@ -146,4 +155,35 @@ it keeps neighbouring colours apart for colour-blind readers. Each model keeps i
 
 ## Brand
 
-Mark, colours and wording are in `docs/brand/BRAND.md`. After changing `docs/brand/icon.svg`, run `Scripts/make-icon.sh`.
+The icon is drawn in `Resources/icon.svg`. After changing it, run `Scripts/make-icon.sh`.
+
+## Releasing
+
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and commit.
+2. Push a matching tag: `git tag v0.1.0 && git push origin v0.1.0`. GitHub runs the tests, builds the DMG and puts it in a draft release.
+3. Check the draft and publish it.
+
+That DMG is not notarized, so macOS blocks it the first time someone opens it. With an Apple Developer Program membership, add these
+secrets under Settings > Secrets and variables > Actions, and GitHub signs and notarizes it:
+
+| Secret | What it is |
+| --- | --- |
+| `SIGN_IDENTITY` | The certificate's name, `Developer ID Application: … (TEAMID)` |
+| `SIGN_CERTIFICATE` | The certificate and its key, exported from Keychain Access as a `.p12`, then `base64 -i file.p12` |
+| `SIGN_CERTIFICATE_PASSWORD` | The password chosen for that export |
+| `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_PASSWORD` | The Apple account, its team ID and an app-specific password |
+
+Or make a notarized one on your Mac and put it in the draft:
+
+    SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=name Scripts/dmg.sh
+
+## Contributing
+
+Issues and pull requests are welcome. Run `swift test` first. Agent files often hold private conversations, so make up
+the data in tests and bug reports instead of pasting your own.
+
+## License
+
+MIT, see `LICENSE`. Code from other projects is listed in `THIRD_PARTY.md`. The features were inspired by
+[Claude Code Agent Monitor](https://github.com/hoangsonww/Claude-Code-Agent-Monitor), and the look by
+[Mac Performance Monitor](https://github.com/Zesty0wl/mac-performance-monitor). Not affiliated with Anthropic, xAI, Google or OpenAI.
