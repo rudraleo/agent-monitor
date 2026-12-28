@@ -52,6 +52,11 @@ Needs macOS 26 or later.
 2. Open it. Unless the release says it is notarized, macOS blocks it the first time: go to System Settings > Privacy & Security,
    scroll down and choose Open Anyway. The button is there for about an hour after you try to open the app.
 
+Or with Homebrew, which macOS also blocks the first time, so step 2 still applies:
+
+    brew tap rudraleo/agent-monitor https://github.com/rudraleo/agent-monitor
+    brew install --cask rudraleo/agent-monitor/agent-monitor
+
 Or build it yourself with Xcode 27, which macOS does not block:
 
     git clone https://github.com/rudraleo/agent-monitor.git
@@ -60,7 +65,7 @@ Or build it yourself with Xcode 27, which macOS does not block:
 
 Closing the window leaves the app running in the menu bar, which alerts need; use Quit in the menu bar panel to stop it. To start it at login, turn on
 Open at login in Settings (Command-comma). A copy you built can also update itself there when its source folder has changed;
-a downloaded one is updated by replacing it with the new version.
+a downloaded one is updated by replacing it with the new version, and a Homebrew one with `brew upgrade --cask agent-monitor`.
 
 For development:
 
@@ -205,6 +210,7 @@ The icon is drawn in `Resources/icon.svg`. After changing it, run `Scripts/make-
 1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and commit.
 2. Push a matching tag: `git tag v0.1.0 && git push origin v0.1.0`. GitHub runs the tests, builds the DMG and puts it in a draft release.
 3. Check the draft and publish it.
+4. Put the new version and the checksum from the published `.sha256` file in `Casks/agent-monitor.rb`, and push it to `main`.
 
 That DMG is not notarized, so macOS blocks it the first time someone opens it. With an Apple Developer Program membership, add these
 secrets under Settings > Secrets and variables > Actions, and GitHub signs and notarizes it:
