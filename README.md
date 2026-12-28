@@ -2,6 +2,17 @@
 
 # Agent Monitor
 
+[![CI](https://github.com/rudraleo/agent-monitor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/rudraleo/agent-monitor/actions/workflows/test.yml)
+[![Latest release](https://img.shields.io/github/v/release/rudraleo/agent-monitor?label=release)](https://github.com/rudraleo/agent-monitor/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/rudraleo/agent-monitor/total)](https://github.com/rudraleo/agent-monitor/releases)
+[![Stars](https://img.shields.io/github/stars/rudraleo/agent-monitor?style=flat)](https://github.com/rudraleo/agent-monitor/stargazers)
+
+[![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)](#install)
+[![Apple silicon and Intel](https://img.shields.io/badge/Apple_silicon_%7C_Intel-universal-555)](#install)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
+[![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](#privacy)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A native macOS app that shows what your AI coding agents are doing: their conversations, tool calls, context, tokens,
 cost, subagents, and the CPU, memory and power they use. It reads Claude Code, Codex, Grok CLI, Grok Build (formerly Cursor) and Antigravity.
 
