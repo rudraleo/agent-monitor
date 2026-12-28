@@ -304,7 +304,9 @@ import SwiftUI
     private func sampleLoop(_ store: Store) async {
         let sampler = ProcessSampler()
         let watcher = BillingWatcher()
-        _ = await offMain { sampler.sample() }
+        // AGENTMON_DEMO=<file> shows invented processes instead of this Mac's.
+        let demo = AppModel.isTestRun ? ProcessInfo.processInfo.environment["AGENTMON_DEMO"] : nil
+        if demo == nil { _ = await offMain { sampler.sample() } }
         var last: [String: Date] = [:]
         /// True once every `seconds`, however long the pauses are.
         func due(_ what: String, _ seconds: Double) -> Bool {
@@ -332,7 +334,7 @@ import SwiftUI
             let result = await offMain {
                 let answered = requests.values.filter { (try? store.hasProgress(session: $0.session, since: $0.at)) == true }
                 let waiting = Set(requests.keys).subtracting(answered.map(\.session))
-                let joined = Live.join(sessions: base, processes: sampler.sample(), waiting: waiting)
+                let joined = Live.join(sessions: base, processes: demo.map { Demo.processes($0) } ?? sampler.sample(), waiting: waiting)
                 let now = Date()
                 if record {
                     var values: [String: (cpu: Double, memory: Double, watts: Double)] = [:]

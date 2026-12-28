@@ -16,6 +16,11 @@
 A native macOS app that shows what your AI coding agents are doing: their conversations, tool calls, context, tokens,
 cost, subagents, and the CPU, memory and power they use. It reads Claude Code, Codex, Grok CLI, Grok Build (formerly Cursor) and Antigravity.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Screenshots/dashboard-dark.png">
+  <img src="Screenshots/dashboard-light.png" alt="The dashboard: working sessions, tokens, CPU, memory, power, each agent, where tokens go and cost by model">
+</picture>
+
 - **Live sessions:** who is working, who is waiting for you, and how full each context is.
 - **Everything an agent did:** prompts, replies, tool calls and their results, subagents and tasks, with search.
 - **Cost:** tokens and list prices by model, project and day, with plan and API use kept apart.
@@ -24,6 +29,14 @@ cost, subagents, and the CPU, memory and power they use. It reads Claude Code, C
 - **Extensions:** the plugins, skills, MCP servers, hooks and settings of each agent, and marketplaces to add more from.
 - **Ask:** questions answered by Apple's on-device model, on Macs with Apple Intelligence turned on.
 - **Leo:** a small lion who naps when nothing is running.
+
+| One session | What fills its context |
+| --- | --- |
+| ![A session's cost, tokens, context and tools](Screenshots/session.png) | ![The parts of a session's context and how it grew](Screenshots/context.png) |
+| **Cost by model and day** | **When agents work** |
+| ![Usage at API prices by model, with what a plan covers](Screenshots/usage.png) | ![Tool calls by hour and weekday, a health score and the latest activity](Screenshots/activity.png) |
+
+The projects and figures in these pictures are invented. `Scripts/screenshots.sh` makes them without reading your agents' files.
 
 ## Privacy
 
