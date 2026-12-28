@@ -2,20 +2,36 @@
 
 # Agent Monitor
 
-A native macOS app that shows what the AI agents on this Mac are doing: their conversations, tool calls,
-context, tokens, cost, subagents, and the CPU, memory and power they use. Everything stays on the Mac unless you
-add a webhook, look inside a marketplace or install something.
+A native macOS app that shows what your AI coding agents are doing: their conversations, tool calls, context, tokens,
+cost, subagents, and the CPU, memory and power they use. It reads Claude Code, Codex, Grok CLI, Grok Build (formerly Cursor) and Antigravity.
+
+- **Live sessions:** who is working, who is waiting for you, and how full each context is.
+- **Everything an agent did:** prompts, replies, tool calls and their results, subagents and tasks, with search.
+- **Cost:** tokens and list prices by model, project and day, with plan and API use kept apart.
+- **Resources:** CPU, memory and power for each agent, kept for 14 days.
+- **Alerts:** an agent needs you, is stuck, keeps failing or passes a limit, on your Mac or through a webhook.
+- **Extensions:** the plugins, skills, MCP servers, hooks and settings of each agent, and marketplaces to add more from.
+- **Ask:** questions answered by Apple's on-device model, on Macs with Apple Intelligence turned on.
+- **Leo:** a small lion who naps when nothing is running.
+
+## Privacy
+
+There is no account, analytics or server, and what the app reads stays on your Mac by default. Data leaves it only through things you
+turn on or start yourself: webhooks, marketplaces and installs, agents you run from the app, and agents you connect to its reports.
+The app's database holds text from your conversations, so treat it as you would the agents' own files.
 
 ## Install
 
 Needs macOS 26 or later.
 
-1. Open `Agent-Monitor-<version>.dmg` from this repository's Releases page and drag Agent Monitor to Applications.
+1. Open `Agent-Monitor-<version>.dmg` from [Releases](https://github.com/rudraleo/agent-monitor/releases) and drag Agent Monitor to Applications.
 2. Open it. Unless the release says it is notarized, macOS blocks it the first time: go to System Settings > Privacy & Security,
    scroll down and choose Open Anyway. The button is there for about an hour after you try to open the app.
 
-Or build it yourself, which macOS does not block:
+Or build it yourself with Xcode 27, which macOS does not block:
 
+    git clone https://github.com/rudraleo/agent-monitor.git
+    cd agent-monitor
     Scripts/bundle.sh --install  # build, copy to /Applications and open
 
 Closing the window leaves the app running in the menu bar, which alerts need; use Quit in the menu bar panel to stop it. To start it at login, turn on
@@ -36,7 +52,8 @@ Building needs Xcode 27. If `xcode-select -p` points at the command line tools, 
 
 - `Sources/AgentMonitorCore`: agent readers, incremental indexer, SQLite store, process sampler. No UI.
 - `Sources/AgentMonitor`: the SwiftUI app.
-- `Sources/agentmon`: command-line check of the core.
+- `Sources/agentmon`: the command-line reports and the MCP server.
+- `Extras/vscode`: the sidebar for VS Code.
 
 ## How it reads agents
 
@@ -52,8 +69,10 @@ Settings (Command-comma). Search covers the previews, not the saved text.
 | --- | --- | --- | --- |
 | Claude Code, including sessions started in Claude Desktop | Yes | Reported by the agent | Estimated from list prices |
 | Grok CLI | Yes | Estimated | Recorded by the agent |
-| Antigravity | Yes | Estimated | No published price |
-| Claude Desktop, Grok Build, Grok Bot | Processes only | No | No |
+| Codex | Yes | Estimated | No built-in prices; add them in Settings > Prices |
+| Antigravity | Yes | Estimated | Estimated from Gemini list prices |
+| Grok Build | Conversations and tool calls, without tokens or tool results | Estimated | No |
+| Claude Desktop, Grok Bot | Processes only | No | No |
 
 ## Extensions
 
@@ -134,7 +153,7 @@ Sounds are in Settings, and off to begin with.
 **Tools** can show what agents call just before and after a tool. A session's **Overview** shows its task list, and
 **Subagents** shows a timeline of who ran when.
 
-Command-N starts Claude Code, Grok CLI or Antigravity in a folder, and an ended session has a Resume button. Both open the
+Command-N starts Claude Code, Codex, Grok CLI or Antigravity in a folder, and an ended session has a Resume button. Both open the
 app that handles `.command` files, normally Terminal, and the agent asks for permission there as usual.
 
 Command-K goes to any page, session, agent setup or marketplace, or passes what you typed to Ask. Command-J opens Ask.

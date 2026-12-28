@@ -15,7 +15,7 @@ X
 cat > "$WORK/extension.vsixmanifest" <<X
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
-<Metadata><Identity Language="en-US" Id="agent-monitor" Version="$VERSION" Publisher="local"/><DisplayName>Agent Monitor</DisplayName><Description xml:space="preserve">Your AI agents in the sidebar.</Description>
+<Metadata><Identity Language="en-US" Id="agent-monitor" Version="$VERSION" Publisher="rudraleo"/><DisplayName>Agent Monitor</DisplayName><Description xml:space="preserve">Your AI agents in the sidebar.</Description>
 <Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.90.0"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui"/></Properties></Metadata>
 <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/>
 <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/></Assets></PackageManifest>
