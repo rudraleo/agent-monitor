@@ -129,4 +129,76 @@ import Testing
         let cost = try again.pool.read { d in try ["w", "h"].map { try Double.fetchOne(d, sql: "SELECT cost FROM usage WHERE msg_id = ?", arguments: [$0]) } }
         #expect(cost == [8, 0.5])
     }
+
+    @Test func aLongKeyAtTheStartStillLeavesAShortenedText() {
+        let key = "-----BEGIN RSA PRIVATE KEY-----\n" + String(repeating: "A1b2C3d4", count: 600) + "\n-----END RSA PRIVATE KEY-----\n"
+        let s = Writer.safe(key + String(repeating: "log line ", count: 1600))
+        #expect(Writer.isClipped(s) && s.contains("log line") && !s.contains("A1b2C3d4"))
+    }
+
+    @Test func theStatusLineGetsWholeLinesAndComesBack() throws {
+        let p = Process(), out = Pipe(), into = Pipe()
+        (p.executableURL, p.arguments) = (URL(fileURLWithPath: "/bin/sh"), ["-c", HookSetup.statusLine(wrapping: "set -e; read -r x; echo got $x")])
+        (p.standardOutput, p.standardInput) = (out, into)
+        try p.run()
+        into.fileHandleForWriting.write(Data("hello\n".utf8))
+        try into.fileHandleForWriting.close()
+        #expect(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) == "got hello\n")
+        let ours = HookSetup.statusLine(wrapping: "")
+        #expect(HookSetup.original(ours) == "" && HookSetup.original(HookSetup.statusLine(wrapping: "a b")) == "a b")
+        // Edited by hand afterwards, it is given back and not deleted.
+        #expect(HookSetup.original(String(ours.dropLast(4)) + "~/mine.sh") == "~/mine.sh")
+        #expect(HookSetup.original(HookSetup.statusLine(wrapping: "a b") + "; date")?.hasSuffix("; date") == true)
+    }
+
+    @Test func namesAndSecretsStayIn() throws {
+        func title(_ t: String, _ names: Bool) -> String { WebhookMessage(FiredAlert(ts: .now, kind: .budget, key: "k", session: nil, title: t, body: ""), includesNames: names).title }
+        #expect(title("Monthly budget for Codex in secret-client is used up", false) == "Monthly budget for a project is used up")
+        #expect(title("Monthly budget for secret-client may run out", true).contains("secret-client"))
+        #expect(title("Weekly budget for Codex is used up", false) == "Weekly budget for Codex is used up")
+        let key = "AKIA" + "ABCDEFGH12345678"
+        #expect(!AttentionRequest(session: "s", type: "permission_prompt", message: "run \(key)", at: .now).message.contains(key))
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let text = String(repeating: "word ", count: 500) + key + " deploy_target=staging " + String(repeating: "more ", count: 500)
+        try write(#"{"type":"user","timestamp":"2026-12-25T10:00:00.000Z","cwd":"/w/app","message":{"role":"user","content":"\#(text)"}}"# + "\n" + reply("m1", cwd: "/w/app"), dir.appendingPathComponent("p/-w-app/s1.jsonl"))
+        let store = try Store(url: dir.appendingPathComponent("db/h.sqlite"))
+        try Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
+        try store.saveFullText()
+        var f = Store.EventFilter()
+        f.search = "deploy_target"
+        let x = try #require(store.events(f).first?.excerpt)
+        #expect(x.contains("deploy_target=staging") && !x.contains(key))
+    }
+
+    @Test func foldersWithOneNameAreToldApart() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(url: dir.appendingPathComponent("h.sqlite"))
+        try store.pool.write { db in
+            for c in ["/a/app", "/b/app", "/c/web"] {
+                let w = Writer(db: db, file: SourceFile(client: .codex, path: c, nativeID: c))
+                var s = FileState()
+                (s.cwd, s.branch, s.model) = (c, "main", "m")
+                s.touch(1000)
+                try w.save(s)
+                try w.usage(id: c, ts: 1000, model: "m", input: 1, write: 0, read: 0, output: 1, thinking: 0, cost: 1)
+            }
+        }
+        #expect(try Set(store.usage(since: .distantPast, by: .branch).map(\.name)) == ["/a/app: main", "/b/app: main", "web: main"])
+    }
+
+    @Test func aFinishedAiderChatIsNotReadAgain() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let u = dir.appendingPathComponent(".aider.chat.history.md"), chat = "# aider chat started at 2026-12-20 10:00:00\n\n#### hi\n\nhello\n"
+        try write(chat + chat, u)
+        let a = AiderAdapter(folders: { [dir.path] })
+        func mine() -> [SourceFile] { a.discover().filter { $0.path.hasPrefix(dir.path) } }
+        let one = mine().map { a.revision($0) }
+        Thread.sleep(forTimeInterval: 0.02)
+        try write(chat + chat + "more\n", u)
+        let two = mine().map { a.revision($0) }
+        #expect(one.count == 2 && two[0] == one[0] && two[1] != one[1])
+    }
 }

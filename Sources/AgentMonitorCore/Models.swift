@@ -191,6 +191,7 @@ public struct UsagePoint: Identifiable, Sendable, Hashable {
 
 public struct UsageGroup: Identifiable, Sendable, Hashable {
     public var id: String { name }
+    /// Different for each group: folders that share a last name are written in full.
     public var name: String
     public var requests: Int
     public var input: Int

@@ -230,7 +230,7 @@ struct SessionCompare: View {
             .task(id: ReloadKey(input: other.id, revision: model.revision)) {
                 let (a, b) = (session, other)
                 let r = await model.query { s in
-                    (try s.toolStats(since: .distantPast, session: a.id), try s.toolStats(since: .distantPast, session: b.id), try s.changedFiles(a).count, try s.changedFiles(b).count)
+                    (try s.toolStats(since: .distantPast, session: a.id), try s.toolStats(since: .distantPast, session: b.id), try s.changedFiles(a, ownOnly: true).count, try s.changedFiles(b, ownOnly: true).count)
                 }
                 guard let r, !Task.isCancelled else { return }
                 var t: [String: (Int, Int)] = [:]

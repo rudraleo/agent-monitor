@@ -51,21 +51,25 @@ struct LaunchSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                if client == .claudeCode {
+                if client == .claudeCode, AgentLaunch.isInstalled(client) {
                     Button("Run Here") {
                         do { openWindow(id: "run", value: try runs.start(launch).id); dismiss() } catch { self.error = error.localizedDescription }
                     }.disabled(folder.isEmpty)
                 }
+                let found = AgentLaunch.isInstalled(client)
                 Button("Start in Terminal") {
                     error = Launcher.open(launch)
                     if error == nil { dismiss() }
                 }
-                .keyboardShortcut(.defaultAction).disabled(folder.isEmpty)
+                .keyboardShortcut(.defaultAction).disabled(folder.isEmpty || !found)
             }
         }
         .padding(24).frame(width: 520)
         .onChange(of: client) { (chosenModel, effort, mode) = ("", "", "") }
-        .onAppear { if folder.isEmpty { folder = recent.first ?? "" } }
+        .onAppear {
+            if folder.isEmpty { folder = recent.first ?? "" }
+            if !AgentLaunch.isInstalled(client) { client = AgentLaunch.clients.first { AgentLaunch.isInstalled($0) } ?? client }
+        }
     }
 
     private var modelHint: String {

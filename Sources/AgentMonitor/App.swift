@@ -11,12 +11,15 @@ struct AgentMonitorApp: App {
 
     var body: some Scene {
         Window("Agent Monitor", id: "main") {
-            RootView()
+            RootView().modifier(ForceStop())
                 .environment(model)
                 .environment(nav)
                 .environment(extensions)
                 .environment(runs)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in runs.stopAll() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    runs.stopAll()
+                    model.endGlance()
+                }
                 .onAppear { Appearance.applySaved() }
                 .task {
                     model.alerts.onOpen = { id in

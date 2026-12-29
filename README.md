@@ -237,7 +237,7 @@ All amounts are list-price estimates, except Grok's, which it records itself. Se
 Gemini has published prices; cache writes, charged from 12 January 2027, are not recorded by Antigravity. Extra usage beyond a plan cannot be told apart.
 Claude Code keeps no token counts for the small requests behind web searches and page fetches, or for some others, so its real total is a little higher than what is shown.
 
-**Budgets** on the Usage page are for a day, week or month, for everything or one agent, and count list prices. The forecast continues the pace of the last seven days.
+**Budgets** on the Usage page are for a day, week or month, for everything or one agent, and count list prices. The forecast continues the pace of the last seven days. With plan usage left out, budgets and the daily cost alert still count agents that do not say who pays.
 **Plan limits** are what Claude Code reports to its status line. Turning them on adds a small command to that setting, after a backup, and keeps the status line you had.
 
 ## Colours

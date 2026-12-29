@@ -9,6 +9,7 @@ public final class Archive: @unchecked Sendable {
     private let url: URL
     private let queue: DatabaseQueue
     private var hidden = false, lastHidden: Int64 = 0
+    private var indexed = false
     /// Set only through `unlock` and `encrypt`, inside the queue, so it always fits what is saved.
     private var key: SymmetricKey?
     private static let mark = Data("AGM1".utf8), known = Data("Agent Monitor".utf8)
@@ -136,8 +137,10 @@ public final class Archive: @unchecked Sendable {
     /// Adds copies saved before searching existed. Returns how many it added.
     func indexMissing(limit: Int) throws -> Int {
         try queue.write { db in
-            guard try Self.sample(db) == nil else { return 0 }
+            guard !indexed, try Self.sample(db) == nil else { return 0 }
             let rows = try Row.fetchAll(db, sql: "SELECT event, input, output FROM bodies WHERE event NOT IN (SELECT rowid FROM words) ORDER BY event LIMIT ?", arguments: [limit])
+            // New copies are added as they are saved, so this has to be looked through once only.
+            indexed = rows.isEmpty
             for r in rows {
                 try autoreleasepool { try Self.index(r["event"], unpack(r["input"]), unpack(r["output"]), db) }
             }
@@ -184,6 +187,7 @@ public final class Archive: @unchecked Sendable {
 
     /// Keeps copies whose events were stored again under other ids. Works without the key.
     func move(_ events: [(from: Int64, to: Int64, ts: Double)]) throws {
+        indexed = false
         try queue.write { db in
             for e in events { try db.execute(sql: "DELETE FROM words WHERE rowid = ?", arguments: [e.from]) }
             // By way of negative ids, as an old id may be another's new one.
@@ -322,6 +326,10 @@ extension Store {
     func excerpt(_ e: EventRow, around text: String) -> String? {
         let d = detail(e)
         for t in [d.input, d.output] {
+            guard let hit = t.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            // The agent's own file still has its secrets. They are hidden in a wide piece, so none is cut in half.
+            let start = t.index(hit.lowerBound, offsetBy: -6000, limitedBy: t.startIndex) ?? t.startIndex
+            let t = Redact.text(String(t[start..<(t.index(hit.upperBound, offsetBy: 6000, limitedBy: t.endIndex) ?? t.endIndex)]))
             guard let r = t.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
             let from = t.index(r.lowerBound, offsetBy: -80, limitedBy: t.startIndex) ?? t.startIndex
             let to = t.index(r.upperBound, offsetBy: 160, limitedBy: t.endIndex) ?? t.endIndex

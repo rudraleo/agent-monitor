@@ -90,7 +90,7 @@ import SwiftUI
 
     func forget(_ m: Marketplace) {
         save(saved.filter { $0.id != m.id })
-        selection = .agent(.claudeCode)
+        selection = .agent(clients.first ?? .claudeCode)
     }
     private func save(_ list: [Marketplace]) {
         saved = list

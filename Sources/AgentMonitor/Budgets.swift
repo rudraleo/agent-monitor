@@ -107,11 +107,12 @@ struct BudgetSheet: View {
 struct LimitsPanel: View {
     @Environment(AppModel.self) private var model
     @State private var problem: String?
+    private var offersReading: Bool { model.account?.isSubscription == true && !model.readsLimits && model.detected.contains(.claudeCode) }
     var body: some View {
-        if !model.limits.isEmpty || (model.account?.isSubscription == true && !model.readsLimits) {
+        if !model.limits.isEmpty || (offersReading) {
             Panel("Plan limits", symbol: "gauge.with.dots.needle.50percent") {
                 ForEach(model.limits) { LimitLine(limit: $0) }
-                if model.account?.isSubscription == true, !model.readsLimits {
+                if offersReading {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("See how much of your Claude plan is used")
@@ -188,25 +189,32 @@ struct StopButton: View {
     @Environment(AppModel.self) private var model
     let root: Int32, name: String
     @State private var asks = false
-    @State private var remaining: [AgentProcess] = []
+    /// What was running when the question was asked. A process id can go to another program meanwhile.
+    @State private var group: [AgentProcess] = []
     var body: some View {
-        Button("Stop", systemImage: "stop.circle") { asks = true }.help("Stop this agent and everything it started")
-            .confirmationDialog("Stop \(name)?", isPresented: $asks) {
-                Button("Stop", role: .destructive) { stop() }
-            } message: { Text("It and the \(max(0, group.count - 1)) processes it started are asked to quit. Work it has not saved may be lost.") }
-            .confirmationDialog("\(name) is still running", isPresented: Binding(get: { !remaining.isEmpty }, set: { if !$0 { remaining = [] } })) {
-                Button("Force Stop", role: .destructive) { ProcessStop.stop(remaining, force: true); remaining = [] }
-            } message: { Text("\(remaining.count) of its processes did not quit. Forcing them can lose work.") }
-    }
-    private var group: [AgentProcess] { ProcessStop.group(root, in: model.processes) }
-    private func stop() {
-        let g = group
-        // An app gets the chance to ask about unsaved work.
-        if let app = NSRunningApplication(processIdentifier: root), app.activationPolicy == .regular { app.terminate(); return }
-        ProcessStop.stop(g)
-        Task {
-            try? await Task.sleep(for: .seconds(5))
-            remaining = g.filter(ProcessStop.isRunning)
+        Button("Stop", systemImage: "stop.circle") {
+            group = ProcessStop.group(root, in: model.processes)
+            asks = true
         }
+        .help("Stop this agent and everything it started").disabled(root <= 0)
+        .confirmationDialog("Stop \(name)?", isPresented: $asks) {
+            Button("Stop", role: .destructive) { stop() }
+        } message: { Text("It and the \(max(0, group.count - 1)) processes it started are asked to quit. Work it has not saved may be lost.") }
+    }
+    private func stop() {
+        // An app gets the chance to ask about unsaved work.
+        if let p = group.first(where: { $0.pid == root }), ProcessStop.isRunning(p), let app = NSRunningApplication(processIdentifier: root), app.activationPolicy == .regular { app.terminate(); return }
+        ProcessStop.stop(group)
+        model.checkStopped(name, group)
+    }
+}
+
+/// Asks about processes that did not quit. It is part of the window, as the agent's own row is gone by then.
+struct ForceStop: ViewModifier {
+    @Environment(AppModel.self) private var model
+    func body(content: Content) -> some View {
+        content.confirmationDialog("\(model.unstopped?.name ?? "") is still running", isPresented: Binding(get: { model.unstopped != nil }, set: { if !$0 { model.unstopped = nil } }), presenting: model.unstopped) { u in
+            Button("Force Stop", role: .destructive) { ProcessStop.stop(u.processes, force: true) }
+        } message: { u in Text("\(u.processes.count) of its processes did not quit. Forcing them can lose work.") }
     }
 }

@@ -32,7 +32,8 @@ struct Writer {
     /// The start of a text with secrets hidden before it is cut, so none is left half shown.
     static func safe(_ s: String, _ max: Int = 1500) -> String {
         let start = s.utf8.count > 6000 ? String(s.prefix(6000)) : s, m = Redact.text(start)
-        return start.utf8.count < s.utf8.count && m.utf8.count <= max ? m + "…" : clip(m, max)
+        // When a long key was most of the start, more is needed, or this would not count as shortened.
+        return clip(start.utf8.count < s.utf8.count && m.utf8.count <= max ? Redact.text(s) : m, max)
     }
 
     static func isClipped(_ s: String) -> Bool { s.utf8.count > 1500 && s.hasSuffix("…") }

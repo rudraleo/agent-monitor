@@ -67,7 +67,13 @@ public struct WebhookMessage: Equatable, Sendable {
         let client = a.session.flatMap { AgentClient(rawValue: String($0.prefix { $0 != ":" })) }
         agent = client?.name
         // Without a session the title holds only an application's name or an amount.
-        if a.session == nil { title = a.title }
+        if a.session == nil {
+            title = a.title
+            // Except a budget's, which can name a project.
+            if a.kind == .budget, !includesNames, let m = title.firstMatch(of: #/ budget for (.+) (is used up|may run out)$/#), !AgentClient.allCases.contains(where: { $0.name == m.1 }) {
+                title.replaceSubrange(m.range, with: " budget for a project \(m.2)")
+            }
+        }
         else if !includesNames { title = AlertEngine.headline(a.kind, agent ?? "An agent") }
         else { title = a.kind == .needsYou ? AlertEngine.headline(.needsYou, a.title) : a.title }
         title = String(title.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(200))

@@ -333,6 +333,7 @@ import WidgetKit
                 return past.isEmpty ? nil : (c, past)
             })
         }
+        await checkHooks()
         Task { await indexLoop(store) }
         if !AppModel.isTestRun { Task { await syncLoop() } }
         // Not part of the window's own task, which ends when the window closes.
@@ -400,6 +401,7 @@ import WidgetKit
 
     private func indexLoop(_ store: Store) async {
         let indexer = Indexer(store: store)
+        var listIsBehind = false, listRead = Date.distantPast, listTook = 0.0
         while !Task.isCancelled {
             do {
                 if machinesChanged {
@@ -418,10 +420,13 @@ import WidgetKit
                 if progress != p { progress = p }
                 let problem = p.failures.first.map { "Could not read \(($0.key as NSString).lastPathComponent): \($0.value)" }
                 if error != problem { error = problem }
-                if p.changed {
-                    let planSince = account?.assumedFrom
+                if p.changed { listIsBehind = true }
+                // With years of history this takes a while, so the rest between is twenty times as long.
+                if listIsBehind, listRead.addingTimeInterval(listTook * 20) < .now {
+                    let planSince = account?.assumedFrom, began = Date()
                     base = try await offMainThrowing { try store.sessions(planSince: planSince) }
                     assignColors(try await offMainThrowing { try store.models() })
+                    (listIsBehind, listRead, listTook) = (false, .now, Date().timeIntervalSince(began))
                     historyChanged()
                 }
                 if p.bytesLeft > 0 { continue }
@@ -553,17 +558,35 @@ import WidgetKit
         // Reloading a widget too often makes macOS put it off, so a new cost alone waits.
         let changed = !g.isSame(as: glance) || (g.shownCost != glanceCost && g.at.timeIntervalSince(glanceReloaded) > 300)
         guard changed || g.at.timeIntervalSince(glance.at) > 60 else { return }
+        // The widget says the app isn't running when this is old, as after sleep.
+        let reloads = changed || !glance.isCurrent(g.at)
         glance = g
         do { try g.write() } catch { return }
-        if changed {
+        if reloads {
             (glanceCost, glanceReloaded) = (g.shownCost, g.at)
             WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+    /// On quitting, so the widget doesn't go on showing sessions.
+    func endGlance() {
+        guard !Self.isTestRun else { return }
+        glance.at = .distantPast
+        try? glance.write()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+    struct Unstopped { let name: String, processes: [AgentProcess] }
+    var unstopped: Unstopped?
+    func checkStopped(_ name: String, _ group: [AgentProcess]) {
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            let left = await offMain { group.filter(ProcessStop.isRunning) }
+            if !left.isEmpty { unstopped = Unstopped(name: name, processes: left) }
         }
     }
     var currentGlance: Glance {
         var g = Glance()
         let waits = sessions.filter { $0.status == .needsYou || $0.status == .idle }.sorted { ($0.status == .needsYou ? 0 : 1, $1.last) < ($1.status == .needsYou ? 0 : 1, $0.last) }
-        (g.at, g.working, g.costToday, g.chargesToday, g.tokensToday) = (.now, working, today.cost, todayBilling.api, today.tokens)
+        (g.at, g.working, g.costToday, g.chargesToday, g.tokensToday) = (.now, working, today.cost, todayBilling.total - todayBilling.subscription, today.tokens)
         g.waiting = waits.prefix(50).map { Glance.Item(title: String($0.title.prefix(200)), project: $0.project, agent: $0.client.name, asks: $0.status == .needsYou) }
         return g
     }

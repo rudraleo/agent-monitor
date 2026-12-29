@@ -16,7 +16,7 @@ public enum Presence {
         case .geminiCLI: ([".gemini/tmp"], [])
         case .openCode: ([".local/share/opencode"], [])
         case .copilotCLI: ([".copilot"], [])
-        case .cline: ([".cline", "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev"], [])
+        case .cline: ([".cline"] + ["Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium"].map { "Library/Application Support/\($0)/User/globalStorage/saoudrizwan.claude-dev" }, [])
         // It leaves a file in each project only, so it is known by its sessions.
         case .aider: ([], [])
         }

@@ -479,7 +479,7 @@ struct InstallSheet: View {
         }) {
             ContentsView(plugin: plugin)
             Divider()
-            AgentChoices(clients: plugin.repo.isEmpty ? [.claudeCode] : Marketplaces.installable, taken: taken, chosen: $chosen)
+            AgentChoices(clients: (plugin.repo.isEmpty ? [.claudeCode] : Marketplaces.installable).filter(x.clients.contains), taken: taken, chosen: $chosen)
             Text("Plugins can run commands on this Mac with your permissions. Install only from people you trust. Some are written for one agent and do less in others.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

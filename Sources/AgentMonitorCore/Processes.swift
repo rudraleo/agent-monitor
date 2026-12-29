@@ -70,7 +70,7 @@ public final class ProcessSampler: @unchecked Sendable {
                     if let f = found, f.1 != c { break }
                     found = (p, c)
                     // Two command-line agents of the same kind are separate sessions.
-                    if [.claudeCode, .grokCLI, .codex, .openCode].contains(c) { break }
+                    if [.claudeCode, .grokCLI, .codex, .openCode, .geminiCLI, .copilotCLI, .cline, .aider].contains(c) { break }
                 }
                 p = i.ppid
                 if p <= 1 { break }

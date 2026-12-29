@@ -73,7 +73,7 @@ def session(client, model, project, title, start, length, turns, context, window
                 i, w, r, o = RATES[used]
                 cost = (300 * i + write * w + size * r + out * o) / 1e6
             message += 1
-            db.execute("INSERT INTO usage VALUES (?,?,?,?,'',?,?,?,?,?,?,?,?,?)", (client, f"m{message}", sid, agent, ts, used, 300, write, size, out, out // 3, cost, cost))
+            db.execute("INSERT INTO usage(client, msg_id, session, agent, path, ts, model, input, cache_write, cache_read, output, thinking, cost, listed) VALUES (?,?,?,?,'',?,?,?,?,?,?,?,?,?)", (client, f"m{message}", sid, agent, ts, used, 300, write, size, out, out // 3, cost, cost))
             tool, words = random.choices(CALLS, WEIGHTS)[0]
             text, bad = words(), random.random() < .03
             event(agent, ts - 1.5, "tool", text, text, tool, "error" if bad else "ok", random.randint(30, 4200), "1 test failed" if bad else "Done")
