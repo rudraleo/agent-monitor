@@ -49,15 +49,14 @@ The app's database holds text from your conversations, so treat it as you would 
 Needs macOS 26 or later.
 
 1. Open `Agent-Monitor-<version>.dmg` from [Releases](https://github.com/rudraleo/agent-monitor/releases) and drag Agent Monitor to Applications.
-2. Open it. Unless the release says it is notarized, macOS blocks it the first time: go to System Settings > Privacy & Security,
-   scroll down and choose Open Anyway. The button is there for about an hour after you try to open the app.
+2. Open it. Releases are signed and notarized by Apple, so macOS only asks you to confirm the first time.
 
-Or with Homebrew, which macOS also blocks the first time, so step 2 still applies:
+Or with Homebrew:
 
     brew tap rudraleo/agent-monitor https://github.com/rudraleo/agent-monitor
     brew install --cask rudraleo/agent-monitor/agent-monitor
 
-Or build it yourself with Xcode 27, which macOS does not block:
+Or build it yourself with Xcode 27:
 
     git clone https://github.com/rudraleo/agent-monitor.git
     cd agent-monitor
