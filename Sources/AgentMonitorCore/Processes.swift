@@ -59,7 +59,7 @@ public final class ProcessSampler: @unchecked Sendable {
         for (pid, i) in all {
             let key = i.path + "\0" + i.comm
             if kinds[key] == nil { kinds[key] = .some(Self.client(path: i.path, comm: i.comm)) }
-            if let c = kinds[key] ?? nil { clients[pid] = c }
+            if let c = kinds[key] ?? scriptClient(pid, i) { clients[pid] = c }
         }
         func owner(_ pid: Int32) -> (Int32, AgentClient)? {
             var p = pid
@@ -70,7 +70,7 @@ public final class ProcessSampler: @unchecked Sendable {
                     if let f = found, f.1 != c { break }
                     found = (p, c)
                     // Two command-line agents of the same kind are separate sessions.
-                    if c == .claudeCode || c == .grokCLI || c == .codex { break }
+                    if [.claudeCode, .grokCLI, .codex, .openCode].contains(c) { break }
                 }
                 p = i.ppid
                 if p <= 1 { break }
@@ -103,6 +103,7 @@ public final class ProcessSampler: @unchecked Sendable {
         meters = nextMeters
         paths = paths.filter { all[$0.key] != nil }
         labels = labels.filter { nextMeters[$0.key] != nil }
+        scripts = scripts.filter { all[$0.key] != nil }
         return result
     }
 
@@ -139,6 +140,29 @@ public final class ProcessSampler: @unchecked Sendable {
             path: path, comm: comm)
     }
 
+    /// Some agents are scripts, so the program is Node or Python and the script says which agent it is.
+    private var scripts: [Int32: (started: Double, client: AgentClient?)] = [:]
+    private func scriptClient(_ pid: Int32, _ i: Info) -> AgentClient? {
+        let base = (i.path as NSString).lastPathComponent
+        guard ["node", "bun", "python", "Python"].contains(where: { base.hasPrefix($0) }) else { return nil }
+        if let s = scripts[pid], s.started == i.started { return s.client }
+        let c = Self.client(script: Self.arguments(pid).dropFirst().first { !$0.hasPrefix("-") } ?? "")
+        scripts[pid] = (i.started, c)
+        return c
+    }
+    static func client(script: String) -> AgentClient? {
+        if script.contains("/@google/gemini-cli/") { return .geminiCLI }
+        if script.contains("/@github/copilot/") { return .copilotCLI }
+        return switch (script as NSString).lastPathComponent {
+        case "gemini": .geminiCLI
+        case "copilot": .copilotCLI
+        case "opencode": .openCode
+        case "cline": .cline
+        case "aider": .aider
+        default: nil
+        }
+    }
+
     static func client(path: String, comm: String) -> AgentClient? {
         let last = (path as NSString).lastPathComponent
         if last == "claude" || (comm == "claude" && !path.contains("/Claude.app/")) { return .claudeCode }
@@ -150,6 +174,9 @@ public final class ProcessSampler: @unchecked Sendable {
         if last == "grok" || comm == "grok" || comm == "grok-agents" { return .grokCLI }
         if path.contains("/Antigravity.app/") || last == "agy" || last == "antigravity" { return .antigravity }
         if last == "codex" || comm == "codex" { return .codex }
+        if last == "opencode" { return .openCode }
+        if last == "copilot" { return .copilotCLI }
+        if last == "cline" { return .cline }
         return nil
     }
 

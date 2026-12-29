@@ -20,7 +20,10 @@ public final class Indexer: @unchecked Sendable {
     private var known: [String: (offset: Int64, state: FileState)] = [:]
 
     public convenience init(store: Store) {
-        self.init(store: store, adapters: [ClaudeAdapter(), GrokAdapter(), AntigravityAdapter(), CodexAdapter(), CursorAdapter()], rescan: 10)
+        self.init(store: store, adapters: [
+            ClaudeAdapter(), GrokAdapter(), AntigravityAdapter(), CodexAdapter(), CursorAdapter(), GeminiAdapter(), CopilotAdapter(), ClineAdapter(), OpenCodeAdapter(),
+            AiderAdapter(folders: { (try? store.projects()) ?? [] }),
+        ], rescan: 10)
     }
 
     init(store: Store, adapters: [any TranscriptAdapter], rescan: Double = 0) {
@@ -56,6 +59,7 @@ public final class Indexer: @unchecked Sendable {
             sources = adapters.flatMap { a in a.discover().map { ($0, a) } }
         }
         for (f, adapter) in sources {
+            if let r = adapter.revision(f) { work.append((f, adapter, r, 0)); continue }
             var st = stat()
             guard stat(f.path, &st) == 0 else { continue }
             work.append((f, adapter, Int64(st.st_size), Double(st.st_birthtimespec.tv_sec) + Double(st.st_birthtimespec.tv_nsec) / 1e9))
@@ -66,6 +70,10 @@ public final class Indexer: @unchecked Sendable {
         var pending: [(file: SourceFile, adapter: any TranscriptAdapter, size: Int64)] = []
         for w in work {
             let entry = try load(w.file.path)
+            if w.adapter.revision(w.file) != nil {
+                if entry.offset != w.size { pending.append((w.file, w.adapter, w.size)) }
+                continue
+            }
             if entry.offset > w.size { try reset(w.file) }
             let offset = known[w.file.path]!.offset
             if w.size > offset {
@@ -82,6 +90,13 @@ public final class Indexer: @unchecked Sendable {
             while !done {
                 let before = known[p.file.path]!.offset
                 do {
+                    if p.adapter.revision(p.file) != nil {
+                        try replace(p.file, adapter: p.adapter, revision: p.size)
+                        progress.changed = true
+                        spent += 1 << 20
+                        done = true
+                        continue
+                    }
                     done = try step(p.file, adapter: p.adapter)
                 } catch {
                     progress.failures[p.file.path] = String(describing: error)
@@ -124,13 +139,42 @@ public final class Indexer: @unchecked Sendable {
         known[f.path] = (0, FileState())
     }
 
+    /// Keeps the long text an adapter came across, if the user wants copies.
+    private func keep(_ long: Writer.LongText?) throws {
+        guard let long, !long.bodies.isEmpty else { return }
+        try store.keep(Array(long.bodies.values))
+    }
+
+    /// Reads all of a file that is not one record a line, in place of what was stored of it.
+    private func replace(_ f: SourceFile, adapter: any TranscriptAdapter, revision: Int64) throws {
+        let records = try adapter.records(f)
+        let old = try store.pool.read { try Int64.fetchAll($0, sql: "SELECT id FROM events WHERE path = ?", arguments: [f.path]) }
+        let long = adapter.savesText ? Writer.LongText() : nil
+        var state = FileState()
+        try store.pool.write { db in
+            try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
+            try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
+            let out = Writer(db: db, file: f, long: long)
+            for (i, o) in records.enumerated() {
+                try adapter.parse(o, line: LineScanner.Line(bytes: UnsafeRawBufferPointer(start: nil, count: 0), offset: Int64(i)), state: &state, out: out)
+            }
+            adapter.finish(f, state: &state)
+            try out.save(state)
+            try db.execute(sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)", arguments: [f.path, revision, try JSONEncoder().encode(state)])
+        }
+        try store.archive.remove(events: old)
+        try keep(long)
+        known[f.path] = (revision, state)
+    }
+
     /// Reads one slice. Rows, state and offset commit together, so stopping midway
     /// never loses or repeats a line. Returns true at the end of the file.
     private func step(_ f: SourceFile, adapter: any TranscriptAdapter) throws -> Bool {
         let start = known[f.path]!.offset
         var state = known[f.path]!.state
+        let long = adapter.savesText ? Writer.LongText() : nil
         let next = try store.pool.write { db -> Int64 in
-            let out = Writer(db: db, file: f)
+            let out = Writer(db: db, file: f, long: long)
             let next = try LineScanner.scan(path: f.path, from: start, budget: 32 << 20) { line in
                 guard !adapter.skips(line), let o = line.json() else { return }
                 try adapter.parse(o, line: line, state: &state, out: out)
@@ -144,6 +188,7 @@ public final class Indexer: @unchecked Sendable {
             }
             return next
         }
+        try keep(long)
         known[f.path] = (next, state)
         return next == start || next >= (Self.size(f.path) ?? 0)
     }

@@ -52,12 +52,17 @@ extension AgentClient {
         case .grokDesktop: Palette.violet
         case .grokBot: Palette.green
         case .antigravity: Palette.aqua
-        case .codex: Palette.yellow
+        case .codex, .aider: Palette.yellow
+        case .geminiCLI: Palette.blue
+        case .openCode: Palette.aqua
+        case .copilotCLI: Palette.violet
+        case .cline: Palette.green
         }
     }
     var symbol: String {
         switch self {
-        case .claudeCode, .grokCLI, .codex: "terminal"
+        case .claudeCode, .grokCLI, .codex, .geminiCLI, .openCode, .copilotCLI, .aider: "terminal"
+        case .cline: "curlybraces"
         case .claudeDesktop, .grokBot: "macwindow"
         case .grokDesktop: "curlybraces"
         case .antigravity: "atom"

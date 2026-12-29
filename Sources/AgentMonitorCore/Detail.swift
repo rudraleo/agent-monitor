@@ -19,7 +19,7 @@ public struct EventDetail: Sendable {
     }
 
     private static func record(_ path: String, _ off: Int64, _ len: Int64) -> JSON? {
-        LineScanner.read(path: path, offset: off, length: len)
+        len == 0 ? nil : LineScanner.read(path: path, offset: off, length: len)
             .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? JSON }
     }
 

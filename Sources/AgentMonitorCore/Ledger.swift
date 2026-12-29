@@ -69,6 +69,8 @@ struct FileState: Codable {
     var ledger = ContextLedger()
     /// Antigravity results carry no call id, so they are matched in order.
     var pending: [String] = []
+    /// Running totals already counted, by model. Optional, so states saved before it existed still load.
+    var counts: [String: [Int]]?
 
     mutating func touch(_ ts: Double) {
         if started == 0 || ts < started { started = ts }

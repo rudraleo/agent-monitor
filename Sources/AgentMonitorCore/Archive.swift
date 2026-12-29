@@ -145,6 +145,13 @@ extension Store {
         return rows.count
     }
 
+    /// Saves text that was come across while reading.
+    func keep(_ bodies: [Archive.Body]) throws {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        if savesFullText { try archive.save(bodies) }
+    }
+
     /// Whether `o` is `e` or the row a fork copied it from.
     private static let sameEvent = "o.ts = e.ts AND o.kind = e.kind AND o.call_id IS e.call_id AND o.preview = e.preview AND o.result = e.result"
 
