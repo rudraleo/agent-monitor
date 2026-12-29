@@ -25,7 +25,18 @@ public final class Store: @unchecked Sendable {
         pool = try DatabasePool(path: url.path, configuration: config)
         try Self.migrator.migrate(pool)
         archive = try Archive(url: url.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"))
+        Self.keepPrivate(url)
         try fillPrices()
+    }
+
+    /// The folder is private too, but a copy of the files, or a folder made by hand, may not be.
+    static func keepPrivate(_ url: URL) {
+        let dir = url.deletingLastPathComponent().path
+        for name in [url.lastPathComponent, "conversations.sqlite"] {
+            // SQLite gives the side files it makes later the same rights as the database.
+            for end in ["", "-wal", "-shm", "-journal"] { chmod(dir + "/" + name + end, 0o600) }
+        }
+        if url == defaultURL { chmod(dir, 0o700) }
     }
 
     /// Opens the app's history for reading only, for the command line and for agents.
@@ -159,6 +170,17 @@ public final class Store: @unchecked Sendable {
         }
         m.registerMigration("v8") { db in
             try db.execute(sql: "CREATE INDEX events_project ON events(session, agent) WHERE \(fromProject())")
+        }
+        m.registerMigration("v9") { db in
+            // Grok Build sessions had no folder. It is in the path of their file.
+            let rows = try Row.fetchAll(db, sql: "SELECT id, native_id FROM sessions WHERE client = 'grokDesktop' AND cwd = '' AND machine = ''")
+            for r in rows {
+                let session: String = r["id"]
+                guard let path = try String.fetchOne(db, sql: "SELECT path FROM events WHERE session = ? LIMIT 1", arguments: [session]),
+                    let cwd = CursorAdapter.folder(ofTranscript: path)
+                else { continue }
+                try db.execute(sql: "UPDATE sessions SET cwd = ? WHERE id = ?", arguments: [cwd, session])
+            }
         }
         return m
     }

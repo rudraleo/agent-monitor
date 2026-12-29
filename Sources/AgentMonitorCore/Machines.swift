@@ -26,15 +26,21 @@ public struct Machines: Sendable {
     public func folder(_ m: Machine) -> String { root + "/" + m.id.uuidString }
 
     /// Only conversation files are asked for; settings and sign-ins stay where they are.
-    private static let sources: [(from: String, to: String, include: [String])] = [
-        (".claude/projects/", "claude", ["*.jsonl", "*.meta.json", "wf_*.json"]),
-        (".grok/sessions/", "grok", ["updates.jsonl", "summary.json", "signals.json"]),
-        (".codex/sessions/", "codex", ["rollout-*.jsonl"]),
+    /// `folders` are the ones looked in, for agents that keep other things beside their conversations.
+    struct Source: Sendable { var from: String, to: String, files: [String], folders = ["*/"] }
+    static let sources = [
+        Source(from: ".claude/projects/", to: "claude", files: ["*.jsonl", "*.meta.json", "wf_*.json"]),
+        Source(from: ".grok/sessions/", to: "grok", files: ["updates.jsonl", "summary.json", "signals.json"]),
+        Source(from: ".codex/sessions/", to: "codex", files: ["rollout-*.jsonl"]),
+        Source(from: ".gemini/", to: "antigravity", files: ["transcript_full.jsonl"], folders: [
+            "/antigravity*/", "/antigravity*/brain/", "/antigravity*/brain/*/", "/antigravity*/brain/*/.system_generated/", "/antigravity*/brain/*/.system_generated/logs/",
+        ]),
+        Source(from: ".cursor/projects/", to: "cursor", files: ["*.jsonl"], folders: ["/*/", "/*/agent-transcripts/", "/*/agent-transcripts/*/"]),
     ]
 
-    static func arguments(_ m: Machine, _ s: (from: String, to: String, include: [String]), into dir: String) -> [String] {
-        ["-rtz", "--inplace", "--prune-empty-dirs", "--timeout=30", "-e", "/usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=10", "--include=*/"]
-            + s.include.map { "--include=" + $0 } + ["--exclude=*", "\(m.host):\(s.from)", dir + "/" + s.to + "/"]
+    static func arguments(_ m: Machine, _ s: Source, into dir: String) -> [String] {
+        ["-rtz", "--inplace", "--prune-empty-dirs", "--timeout=30", "-e", "/usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=10"]
+            + (s.folders + s.files).map { "--include=" + $0 } + ["--exclude=*", "\(m.host):\(s.from)", dir + "/" + s.to + "/"]
     }
 
     /// Copies what is new. An agent that isn't used on that computer is skipped.
@@ -53,13 +59,13 @@ public struct Machines: Sendable {
             let last = why.split(separator: "\n").first { $0.hasPrefix("ssh:") || $0.contains("rsync") }.map(String.init) ?? "error \(r.status)"
             throw ToolError("Copying from \(m.host) failed: \(last)")
         }
-        if !copied { throw ToolError("No Claude Code, Grok CLI or Codex history was found on \(m.host).") }
+        if !copied { throw ToolError("No history from Claude Code, Grok, Codex or Antigravity was found on \(m.host).") }
     }
 
     func adapters(_ all: [Machine]) -> [any TranscriptAdapter] {
         all.flatMap { m -> [any TranscriptAdapter] in
             let d = folder(m)
-            return [ClaudeAdapter(root: d + "/claude"), GrokAdapter(root: d + "/grok"), CodexAdapter(root: d + "/codex")]
+            return [ClaudeAdapter(root: d + "/claude"), GrokAdapter(root: d + "/grok"), CodexAdapter(root: d + "/codex"), AntigravityAdapter(root: d + "/antigravity"), CursorAdapter(root: d + "/cursor")]
         }
     }
 }

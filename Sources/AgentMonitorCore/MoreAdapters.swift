@@ -116,6 +116,50 @@ struct CursorAdapter: TranscriptAdapter {
         }
     }
 
+    func finish(_ file: SourceFile, state s: inout FileState) {
+        // Another computer's folders can't be looked up here.
+        if s.cwd.isEmpty, root == home + "/.cursor/projects" { s.cwd = Self.folder(ofTranscript: file.path) ?? "" }
+    }
+
+    /// The project folder of <projects>/<name>/agent-transcripts/….
+    static func folder(ofTranscript path: String) -> String? {
+        let parts = path.components(separatedBy: "/agent-transcripts/")
+        return parts.count > 1 ? folder(named: (parts[0] as NSString).lastPathComponent) : nil
+    }
+
+    /// The name is the folder's path with a dash for every other character, so which folder it was
+    /// takes a look at which ones exist.
+    static func folder(named name: String, in root: String = "/") -> String? {
+        func plain(_ s: String) -> String { String(s.unicodeScalars.map { $0.isASCII && CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }) }
+        func isFolder(_ p: String) -> Bool {
+            var dir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue
+        }
+        var looked = 0
+        func find(_ dir: String, _ rest: Substring) -> String? {
+            looked += 1
+            guard looked < 200 else { return nil }
+            let base = dir.hasSuffix("/") ? dir : dir + "/"
+            if isFolder(base + rest) { return base + rest }
+            // Most folders have plain names. Trying those first avoids listing folders macOS guards, which would ask the user.
+            var next = rest.split(separator: "-", omittingEmptySubsequences: false)
+            while next.count > 1 {
+                next.removeLast()
+                let head = next.joined(separator: "-")
+                if !head.isEmpty, isFolder(base + head), let found = find(base + head, rest.dropFirst(head.count + 1)) { return found }
+            }
+            if ["Desktop", "Documents", "Downloads", "Library"].contains((dir as NSString).lastPathComponent) { return nil }
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { plain($0) != $0 }
+            for n in names.sorted(by: { $0.count > $1.count }) {
+                let p = plain(n)
+                if rest == p, isFolder(base + n) { return base + n }
+                if rest.hasPrefix(p + "-"), isFolder(base + n), let found = find(base + n, rest.dropFirst(p.count + 1)) { return found }
+            }
+            return nil
+        }
+        return name.isEmpty ? nil : find(root, name[...])
+    }
+
     func parse(_ o: JSON, line: LineScanner.Line, state s: inout FileState, out: Writer) throws {
         let changed = (try? FileManager.default.attributesOfItem(atPath: out.file.path)[.modificationDate] as? Date)?.timeIntervalSince1970
         let ts = Parse.date(o.str("timestamp")) ?? max(s.last, changed ?? 0)

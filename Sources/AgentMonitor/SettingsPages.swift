@@ -164,7 +164,7 @@ struct MachinesPage: View {
                 }
                 if model.machines.isEmpty { Text("None yet.").foregroundStyle(.secondary) }
             } header: { Text("Other computers") } footer: {
-                Text("Copies Claude Code, Grok CLI and Codex conversations here over SSH every few minutes, whole and unencrypted, into a folder only you can open. Nothing is installed or changed on the other computer. CPU, memory and \"needs you\" are only known for this Mac.")
+                Text("Copies Claude Code, Grok CLI, Codex, Antigravity and Grok Build conversations here over SSH every few minutes, whole and unencrypted, into a folder only you can open. Nothing is installed or changed on the other computer. CPU, memory and \"needs you\" are only known for this Mac.")
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Add a computer") {
