@@ -76,7 +76,7 @@ struct SessionsView: View {
                         HStack {
                             Text(s.last, format: .relative(presentation: .named))
                             Spacer()
-                            Text("\(s.toolCalls.formatted()) calls · \(Format.cost(s))")
+                            Text("\(Format.calls(s.toolCalls)) · \(Format.cost(s))")
                         }
                         .font(.caption2).foregroundStyle(.tertiary).padding(.leading, 25)
                     }
@@ -196,7 +196,7 @@ struct SessionOverview: View {
                                     HStack {
                                         Text(t.shortName).lineLimit(1)
                                         Spacer()
-                                        Text(t.errors > 0 ? "\(t.calls.formatted()) calls, \(t.errors) failed" : "\(t.calls.formatted()) calls").font(.caption).foregroundStyle(.secondary)
+                                        Text(t.errors > 0 ? "\(Format.calls(t.calls)), \(t.errors) failed" : Format.calls(t.calls)).font(.caption).foregroundStyle(.secondary)
                                     }
                                     .font(.callout)
                                     GeometryReader { g in
@@ -219,7 +219,7 @@ struct SessionOverview: View {
                             }),
                             targets: FlowItem.top(tools.map { FlowItem(name: $0.shortName, value: Double($0.calls), symbol: "wrench.and.screwdriver", tint: Palette.blue) }),
                             symbol: session.client.symbol, title: Format.model(session.model),
-                            detail: "\(session.toolCalls.formatted()) calls")
+                            detail: Format.calls(session.toolCalls))
                         Text("Left: share of the current context, estimated. Right: share of all tool calls in this session.")
                             .font(.caption).foregroundStyle(.secondary)
                     }

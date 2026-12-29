@@ -39,7 +39,24 @@ if command == "mcp" || Reports.all.contains(where: { $0.name == command }) {
     } catch { fail(error) }
 }
 
+func usage() {
+    print("""
+        Usage: agentmon <report> [--days 7] [--limit 25] [--json]
+
+        """ + Reports.all.map { "  \($0.name.padding(toLength: 14, withPad: " ", startingAt: 0))\($0.about)" }.joined(separator: "\n") + """
+
+          mcp           Lets an agent read these reports. Add --with-text to include conversations.
+
+        More options: sessions --sort cost, usage --by project, search "text", conversation <session id>
+        """)
+}
+
 // The rest are checks of the data layer, used while developing.
+// Opening the store can update the history, so anything else only gets the help.
+guard ["index", "status", "context", "listen", "extensions"].contains(command) else {
+    usage()
+    exit(0)
+}
 let store = try Store(url: dbPath ?? Store.defaultURL)
 
 switch command {
@@ -104,14 +121,5 @@ case "extensions":
             print("  ", e.name, e.enabled.map { $0 ? "on" : "off" } ?? "-", "|", e.origin, "|", e.detail.prefix(110))
         }
     }
-default:
-    print("""
-        Usage: agentmon <report> [--days 7] [--limit 25] [--json]
-
-        """ + Reports.all.map { "  \($0.name.padding(toLength: 14, withPad: " ", startingAt: 0))\($0.about)" }.joined(separator: "\n") + """
-
-          mcp           Lets an agent read these reports. Add --with-text to include conversations.
-
-        More options: sessions --sort cost, usage --by project, search "text", conversation <session id>
-        """)
+default: usage()
 }

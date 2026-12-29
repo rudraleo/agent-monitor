@@ -239,7 +239,7 @@ struct ToolsView: View {
         VStack(spacing: 12) {
             HStack {
                 let calls = stats.reduce(0) { $0 + $1.calls }
-                Text("\(stats.count) tools, \(calls.formatted()) calls, \(stats.reduce(0) { $0 + $1.errors }.formatted()) failed").foregroundStyle(.secondary)
+                Text("\(stats.count) tools, \(Format.calls(calls)), \(stats.reduce(0) { $0 + $1.errors }.formatted()) failed").foregroundStyle(.secondary)
                 Spacer()
                 RangePicker(range: $range)
             }
