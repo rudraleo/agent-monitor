@@ -28,7 +28,7 @@ struct GeneralPage: View {
             Section("Saved conversations") {
                 Toggle(isOn: $model.keepsConversations) {
                     Text("Keep full conversations")
-                    Text("Saves long prompts, replies and tool results in full, so you can still read them after an agent deletes its own files. They can include anything an agent read, such as passwords in a file. They stay on this Mac.")
+                    Text("Saves long prompts, replies and tool results in full, so you can still read them after an agent deletes its own files. Search covers them too. They can include anything an agent read, such as passwords in a file. They stay on this Mac.")
                 }
                 LabeledContent("Space used") {
                     HStack {
@@ -79,6 +79,7 @@ private struct GeneralSection: View {
                 LabeledContent("macOS is waiting for your approval.") { Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() } }
             }
             if let error { Text(error).foregroundStyle(Palette.critical) }
+            ShortcutRow()
         }
         .task {
             // It can also be changed in System Settings.

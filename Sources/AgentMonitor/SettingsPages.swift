@@ -91,6 +91,7 @@ struct ConnectPage: View {
 
     var body: some View {
         Form {
+            HooksSection()
             Section {
                 Toggle(isOn: $includesText) {
                     Text("Include conversations")

@@ -391,20 +391,29 @@ public final class Store: @unchecked Sendable {
             args += f.kinds.map(\.rawValue)
         }
         if f.errorsOnly { clauses.append("(e.status = 'error' OR e.kind = 'error')") }
+        let hits = f.search.isEmpty ? nil : fullTextHits(f.search)
         if !f.search.isEmpty {
             clauses.append(
-                "(instr(lower(e.title), ?) OR instr(lower(e.preview), ?) OR instr(lower(e.result), ?) OR instr(lower(e.tool), ?))")
+                "(instr(lower(e.title), ?) OR instr(lower(e.preview), ?) OR instr(lower(e.result), ?) OR instr(lower(e.tool), ?)\(hits == nil ? "" : " OR e.id IN hit"))")
             args += Array(repeating: f.search.lowercased(), count: 4)
         }
+        if let hits { args.insert(hits.argument, at: 0) }
         args.append(f.limit)
         let sql = """
-            SELECT e.*, s.title AS stitle, s.client AS client FROM events e
+            \(hits?.sql ?? "") SELECT e.*, s.title AS stitle, s.client AS client FROM events e
             JOIN sessions s ON s.id = e.session
             WHERE \(clauses.joined(separator: " AND ")) ORDER BY e.ts DESC, e.id DESC LIMIT ?
             """
-        return try pool.read { db in
+        var rows = try pool.read { db in
             try Row.fetchAll(db, sql: sql, arguments: StatementArguments(args)).map(Self.event)
         }
+        guard hits != nil else { return rows }
+        // Where the shortened text doesn't show the match, show the part that does.
+        for i in rows.indices {
+            let e = rows[i]
+            if ![e.title, e.preview, e.result, e.tool].contains(where: { $0.lowercased().contains(f.search.lowercased()) }) { rows[i].excerpt = excerpt(e, around: f.search) }
+        }
+        return rows
     }
 
     static func event(_ r: Row) -> EventRow {

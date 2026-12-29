@@ -104,6 +104,8 @@ public struct EventRow: Identifiable, Sendable, Hashable {
     public var result: String
     /// "running", "ok" or "error" for tools and hooks; empty otherwise.
     public var status: String
+    /// The matching part of the full text, when a search found it only there.
+    public var excerpt: String?
     public var decision: String
     public var durationMS: Int?
     public var path: String

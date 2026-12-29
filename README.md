@@ -88,13 +88,14 @@ which is read from the agent's file when you expand it. The previews contain con
 
 Anything too long for a preview is also saved in full, compressed, in `conversations.sqlite` in the same folder, so it can
 be read after the agent deletes its file. That can include anything the agent read. Turn it off or delete the copies in
-Settings (Command-comma). Search covers the previews, not the saved text.
+Settings (Command-comma). Search covers the previews and the saved text. In the saved text it finds whole words in the order you
+type them, and the last may be unfinished. Its index is in the same file, can about double its size, and goes when you delete the copies.
 
 | Agent | Sessions, tools, tokens | Live status | Cost |
 | --- | --- | --- | --- |
 | Claude Code, including sessions started in Claude Desktop | Yes | Reported by the agent | Estimated from list prices |
-| Grok CLI | Yes | Estimated | Recorded by the agent |
-| Codex | Yes | Estimated | No built-in prices; add them in Settings > Prices |
+| Grok CLI | Yes | Estimated, or reported with its hook | Recorded by the agent |
+| Codex | Yes | Estimated, or reported with its hook | No built-in prices; add them in Settings > Prices |
 | Antigravity | Yes | Estimated | Estimated from Gemini list prices |
 | Grok Build | Conversations and tool calls, without tokens or tool results | Estimated | No |
 | Claude Desktop, Grok Bot | Processes only | No | No |
@@ -123,10 +124,26 @@ Set `AGENTMON_LIVE=1` when running `swift test` to also install and remove a rea
 
 Needs you, high CPU, high memory, context nearly full and daily cost. Limits are on the Alerts page.
 Context is measured against the size where the agent usually compacts, which can be far below the model's window.
-"Needs you" relies on one Claude Code hook: `Scripts/claude-hook.py install` adds it and `remove` takes it out.
-In a downloaded copy the script is inside the app: `python3 "/Applications/Agent Monitor.app/Contents/Resources/claude-hook.py" install`.
 
-"Stuck agent" needs a status the agent reports itself, so it covers Claude Code only. It stays quiet while anything the
+### Needs you
+
+Settings > Connect turns this on for each agent by adding a hook to the agent's own settings, after a backup. `agentmon hooks` does the same.
+
+| Agent | Tells the app | File |
+| --- | --- | --- |
+| Claude Code | when it waits for an answer | `~/.claude/settings.json` |
+| Grok CLI | that, and when a turn starts and ends | `~/.grok/hooks/agent-monitor.json` |
+| Codex | that, and when a turn starts and ends | `~/.codex/hooks.json` |
+
+With its hook on, the status of Grok CLI and Codex is reported instead of estimated. Codex skips a new hook until you approve it with `/hooks`, and
+Grok runs hooks only in folders you trust. Antigravity has no event for a permission prompt. The hooks send to a socket only you can open, print nothing
+and can't answer for you. Prompts and replies that come with an event are not kept.
+
+Waiting sessions come first in the menu bar panel, with what each one asks. Control-Option-Command-N shows them from any app; change or turn it off in
+Settings > General. **Go to It** brings the agent's window forward, and picks its tab in Terminal and iTerm once you allow that. A session inside tmux opens
+in Agent Monitor instead.
+
+"Stuck agent" needs a status the agent reports itself, so it covers Claude Code, and Grok CLI and Codex with their hooks on. It stays quiet while anything the
 agent started is using the CPU. "Repeated failures" counts tool calls and API requests that fail within 10 minutes.
 Alerts stay marked until you open them or mark them as seen; a "Needs you" alert clears once you answer.
 

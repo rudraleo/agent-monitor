@@ -32,9 +32,9 @@ mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/AgentMonitor" "$BIN/agentmon" "$APP/Contents/MacOS/"
 strip -S -x "$APP/Contents/MacOS/"* # debug details name folders on the Mac that built it
 cp Resources/Info.plist "$APP/Contents/"
-cp Resources/AppIcon.icns LICENSE THIRD_PARTY.md Scripts/claude-hook.py "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
 codesign --force --options runtime "${STAMP[@]}" --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/agentmon"
-codesign --force --options runtime "${STAMP[@]}" --sign "$SIGN_IDENTITY" "$APP"
+codesign --force --options runtime "${STAMP[@]}" --entitlements Resources/AgentMonitor.entitlements --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 
 notarize() { xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait; }

@@ -292,15 +292,11 @@ struct SessionLine: View {
 struct MenuPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigation.self) private var nav
-    @Environment(\.openWindow) private var openWindow
-
-    private func show() {
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
-    }
+    private func show() { nav.showMain() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            NeedsYouList()
             HStack(spacing: 10) {
                 MetricCard(label: "API today", value: Format.cost(model.todayBilling.api), detail: "", tint: Palette.cost)
                 MetricCard(label: "Plan today", value: Format.cost(model.todayBilling.subscription), tint: Palette.magenta)
@@ -309,7 +305,7 @@ struct MenuPanel: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
-            ForEach(model.live.prefix(6)) { s in
+            ForEach(model.live.filter { $0.status != .needsYou }.prefix(6)) { s in
                 Button { nav.open(session: s.id); show() } label: { SessionLine(session: s) }.buttonStyle(.plain)
             }
             Divider()

@@ -7,6 +7,7 @@ struct AgentMonitorApp: App {
     @State private var nav = Navigation()
     @State private var extensions = ExtensionsModel()
     @State private var runs = LiveRuns()
+    @State private var quick = QuickPanel()
 
     var body: some Scene {
         Window("Agent Monitor", id: "main") {
@@ -20,7 +21,7 @@ struct AgentMonitorApp: App {
                 .task {
                     model.alerts.onOpen = { id in
                         if id.isEmpty { nav.page = .alerts } else { nav.open(session: id) }
-                        NSApp.activate(ignoringOtherApps: true)
+                        nav.showMain()
                     }
                     await model.run()
                 }
@@ -47,12 +48,12 @@ struct AgentMonitorApp: App {
         WindowGroup("Claude Code", id: "run", for: UUID.self) { $id in RunWindow(id: id).environment(runs) }
             .defaultSize(width: 860, height: 720).restorationBehavior(.disabled)
 
-        Settings { SettingsView().environment(model) }
+        Settings { SettingsView().environment(model).environment(quick) }
 
         MenuBarExtra {
             MenuPanel().environment(model).environment(nav)
         } label: {
-            MenuLabel(model: model)
+            MenuLabel(model: model, nav: nav, quick: quick)
         }
         .menuBarExtraStyle(.window)
     }
@@ -60,8 +61,19 @@ struct AgentMonitorApp: App {
 
 /// A view of its own, so a new count doesn't rebuild every window.
 private struct MenuLabel: View {
-    let model: AppModel
+    let model: AppModel, nav: Navigation, quick: QuickPanel
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
+        // The menu bar item is there as long as the app is, so it sets up what must work without a window.
+        content.onAppear {
+            nav.showMain = {
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            quick.start { AnyView(QuickPanelView { quick.close() }.environment(model).environment(nav)) }
+        }
+    }
+    @ViewBuilder private var content: some View {
         // Sessions waiting for an answer replace the working count.
         if model.asking > 0 { Image(systemName: "exclamationmark.bubble.fill") } else { Image(nsImage: model.working > 0 ? BrandMark.menuBarWorking : BrandMark.menuBarIdle) }
         Text("\(model.asking > 0 ? model.asking : model.working)")
@@ -90,6 +102,8 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 @MainActor @Observable final class Navigation {
+    /// Opens the main window, or brings it forward.
+    @ObservationIgnored var showMain: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
     var page: Page = .dashboard
     var session: String?
     var tool: String?

@@ -10,21 +10,64 @@ public struct AttentionRequest: Sendable, Equatable {
 
     static let types: Set = ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]
 
-    /// Nil for anything that is not a request for the user.
-    init?(json data: Data, now: Date = Date()) {
-        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? JSON,
-            o.str("hook_event_name") == "Notification", Self.types.contains(o.str("notification_type")),
-            !o.str("session_id").isEmpty
-        else { return nil }
-        session = "claudeCode:" + o.str("session_id")
-        type = o.str("notification_type")
-        message = String(o.str("message").prefix(300))
-        at = now
+    public init(session: String, type: String, message: String, at: Date) {
+        (self.session, self.type, self.message, self.at) = (session, type, String(message.prefix(300)), at)
+    }
+
+    /// Whether this is the same request again: Grok reports one twice when its own hook and Claude Code's are both set up.
+    public func repeats(_ other: AttentionRequest?) -> Bool {
+        guard let other else { return false }
+        return session == other.session && type == other.type && message == other.message && abs(at.timeIntervalSince(other.at)) < 3
     }
 }
 
-/// Receives Claude Code hook events on a Unix socket only this user can open.
-/// Messages are informational: they can raise an alert and nothing else.
+/// An agent began a turn, or its turn ended.
+public struct TurnReport: Sendable, Equatable {
+    public var session: String
+    public var isWorking: Bool
+    public var at: Date
+}
+
+/// What an agent's hook reported. Prompts and replies that come with an event are dropped here.
+public enum HookEvent: Sendable, Equatable {
+    case attention(AttentionRequest)
+    case turn(TurnReport)
+
+    /// A command may name its agent on a line before the JSON. Without one it is Claude Code's,
+    /// or Grok's, which also runs the hooks in Claude Code's settings.
+    init?(_ data: Data, now: Date = Date()) {
+        var json = data, client = AgentClient.claudeCode
+        if data.first != UInt8(ascii: "{"), let end = data.firstIndex(of: 10) {
+            guard let c = AgentClient(rawValue: String(decoding: data[..<end], as: UTF8.self)) else { return nil }
+            (client, json) = (c, data[data.index(after: end)...])
+        }
+        guard let o = (try? JSONSerialization.jsonObject(with: json)) as? JSON else { return nil }
+        if o["hookEventName"] != nil { client = .grokCLI }
+        let id = o.str("session_id").isEmpty ? o.str("sessionId") : o.str("session_id")
+        guard !id.isEmpty else { return nil }
+        let session = "\(client.rawValue):\(id)", event = o.str("hook_event_name"), kind = o.str("notification_type")
+
+        if event == "Notification", AttentionRequest.types.contains(kind) {
+            self = .attention(AttentionRequest(session: session, type: kind, message: o.str("message"), at: now))
+        } else if event == "PermissionRequest", client == .codex {
+            let why = o.obj("tool_input").str("description")
+            self = .attention(AttentionRequest(
+                session: session, type: "permission_prompt", message: why.isEmpty ? "Codex asks to use \(ToolName.short(o.str("tool_name")))" : why, at: now))
+        } else {
+            // Claude Code keeps its own list of who is busy, and a subagent's turn is not the session's.
+            guard client != .claudeCode, o.str("agent_id").isEmpty, o.str("agent_type").isEmpty else { return nil }
+            switch event {
+            case "UserPromptSubmit": self = .turn(TurnReport(session: session, isWorking: true, at: now))
+            case "Stop", "StopFailure", "Interrupt": self = .turn(TurnReport(session: session, isWorking: false, at: now))
+            case "Notification" where kind == "idle_prompt": self = .turn(TurnReport(session: session, isWorking: false, at: now))
+            default: return nil
+            }
+        }
+    }
+}
+
+/// Receives agents' hook events on a Unix socket only this user can open.
+/// Messages are informational: they can raise an alert or set a status and nothing else.
 public final class HookListener: @unchecked Sendable {
     public static var defaultPath: String {
         Store.defaultURL.deletingLastPathComponent().appendingPathComponent("hooks.sock").path
@@ -34,7 +77,7 @@ public final class HookListener: @unchecked Sendable {
     private let path: String
     private let source: DispatchSourceRead
 
-    public init(path: String = HookListener.defaultPath, onRequest: @escaping @Sendable (AttentionRequest) -> Void) throws {
+    public init(path: String = HookListener.defaultPath, onEvent: @escaping @Sendable (HookEvent) -> Void) throws {
         func fail(_ code: Int32 = errno) -> POSIXError { POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -79,7 +122,7 @@ public final class HookListener: @unchecked Sendable {
                 if n <= 0 { break }
                 data.append(contentsOf: buffer[0..<n])
             }
-            if let r = AttentionRequest(json: data) { onRequest(r) }
+            if let e = HookEvent(data) { onEvent(e) }
         }
         source.setCancelHandler { close(fd) }
         source.resume()

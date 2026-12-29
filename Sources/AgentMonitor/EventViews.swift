@@ -97,6 +97,8 @@ struct EventCell: View {
             Button(action: toggle) { heading }.buttonStyle(.plain)
             if expanded {
                 full
+            } else if let x = event.excerpt {
+                Text(x).font(.callout).foregroundStyle(.secondary).lineLimit(4)
             } else if isProse, !showsSession, event.preview != event.title {
                 Text(MarkdownView.inline(event.preview)).font(.callout).foregroundStyle(.secondary).lineLimit(8)
             }

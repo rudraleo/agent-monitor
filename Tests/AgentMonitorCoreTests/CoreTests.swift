@@ -182,16 +182,6 @@ private func result(error: Bool = false) -> String {
     #expect(try b.events(.tool).count == 1)
 }
 
-@Test func onlyRequestsForTheUserRaiseAttention() {
-    func parse(_ type: String, event: String = "Notification") -> AttentionRequest? {
-        AttentionRequest(json: Data(#"{"hook_event_name":"\#(event)","notification_type":"\#(type)","session_id":"s1","message":"m"}"#.utf8))
-    }
-    #expect(parse("permission_prompt")?.session == "claudeCode:s1")
-    #expect(parse("idle_prompt") == nil)
-    #expect(parse("permission_prompt", event: "Stop") == nil)
-    #expect(AttentionRequest(json: Data("junk".utf8)) == nil)
-}
-
 @Test func approvalClearsWhenTheCallReturnsButNotOnHookRows() throws {
     let b = try Sandbox()
     try b.append(assistant("m1", call, output: 5))
