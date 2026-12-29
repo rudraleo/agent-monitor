@@ -31,3 +31,12 @@ import Testing
     // Two readings a moment apart, so a page or two may differ.
     #expect(abs(Double(m.1)! - Double(mine)) <= 65536)
 }
+
+@Test func aProgramsOutputIsReadInFullAndASlowOneIsStopped() throws {
+    // More than a pipe holds, on both at once.
+    let r = try Program.run("/bin/sh", ["-c", "head -c 300000 /dev/zero >&2; head -c 200000 /dev/zero; exit 3"], home: home)
+    #expect(r.status == 3 && r.out.count == 200_000 && r.err.count == 300_000)
+    let started = Date()
+    #expect(try Program.run("/bin/sleep", ["20"], home: home, timeout: 0.3).status == SIGTERM)
+    #expect(Date().timeIntervalSince(started) < 10)
+}
