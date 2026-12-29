@@ -483,7 +483,7 @@ private func process(_ pid: Int32, cpu: Double) -> AgentProcess {
     // As saved by the version before stuck and failure alerts existed.
     let old = #"{"enabled":["needsYou","cpu","memory","cost"],"cpuPercent":300,"memoryGB":8,"contextPercent":80,"dailyCost":50}"#
     var s = try JSONDecoder().decode(AlertSettings.self, from: Data(old.utf8))
-    #expect(s.enabled == [.needsYou, .cpu, .memory, .cost, .stuck, .failures, .budget, .planLimit])
+    #expect(s.enabled == [.needsYou, .cpu, .memory, .cost, .stuck, .failures, .budget, .planLimit, .loop])
     #expect(s.cpuPercent == 300 && s.dailyCost == 50 && s.stuckMinutes == 15)
     s.enabled.remove(.stuck)
     #expect(try JSONDecoder().decode(AlertSettings.self, from: JSONEncoder().encode(s)) == s)

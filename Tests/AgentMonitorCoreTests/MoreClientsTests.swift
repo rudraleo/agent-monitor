@@ -204,6 +204,37 @@ import Testing
         #expect(try other.sessions().count == 1)
     }
 
+    @Test func aLateResultKeepsTheArgumentsAndHidesSecrets() throws {
+        let b = try Box { CopilotAdapter(root: $0 + "/s") }
+        let key = "AKIA" + "ABCDEFGH12345678"
+        try b.write("s/one/events.jsonl", #"{"type":"tool.execution_start","id":"4","timestamp":"2026-12-20T10:00:03.000Z","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"echo \#(long) \#(key)"}}}"# + "\n")
+        try b.read()
+        try b.write("s/one/events.jsonl", #"{"type":"tool.execution_complete","id":"5","timestamp":"2026-12-20T10:00:05.000Z","data":{"toolCallId":"t1","success":true,"result":{"content":"\#(long) \#(key) out"}}}"# + "\n", append: true)
+        try b.read()
+        let e = try #require(b.events(b.sessions[0].id).first), d = b.store.detail(e)
+        #expect(d.input.contains("echo word") && d.output.hasSuffix("••• out") && d.isComplete)
+        #expect(!d.input.contains(key) && !d.output.contains(key))
+    }
+
+    @Test func loopsAreFound() throws {
+        let b = try Box { CopilotAdapter(root: $0 + "/s") }
+        var text = "", n = 0
+        func call(_ tool: String, _ args: String, ok: Bool) {
+            n += 1
+            text += #"{"type":"tool.execution_start","id":"a\#(n)","timestamp":"2026-12-20T10:00:03.000Z","data":{"toolCallId":"t\#(n)","toolName":"\#(tool)","arguments":\#(args)}}"# + "\n"
+            text += #"{"type":"tool.execution_complete","id":"b\#(n)","timestamp":"2026-12-20T10:00:04.000Z","data":{"toolCallId":"t\#(n)","success":\#(ok),"result":{"content":""}}}"# + "\n"
+        }
+        for _ in 0..<3 { call("bash", #"{"command":"make"}"#, ok: false) }
+        call("bash", #"{"command":"make all"}"#, ok: false)
+        try b.write("s/one/events.jsonl", text)
+        text = ""
+        for i in 0..<10 { call("edit", #"{"path":"/w/a.c"}"#, ok: true); if i % 2 == 0 { call("bash", #"{"command":"t \#(i)"}"#, ok: false) } }
+        try b.write("s/two/events.jsonl", text)
+        try b.read()
+        #expect(try b.store.loops(since: .distantPast) == ["copilotCLI:one": LoopSign(count: 3, what: "make"), "copilotCLI:two": LoopSign(count: 5, what: "/w/a.c", isEdit: true)])
+        #expect(try b.store.loops(since: .now).isEmpty)
+    }
+
     @Test func scriptsAreRecognised() {
         #expect(ProcessSampler.client(script: "/opt/homebrew/bin/gemini") == .geminiCLI)
         #expect(ProcessSampler.client(script: "/x/node_modules/@github/copilot/index.js") == .copilotCLI)

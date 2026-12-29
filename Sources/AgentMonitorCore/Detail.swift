@@ -49,14 +49,14 @@ public struct EventDetail: Sendable {
             let p = o.obj("payload"), text = p.str("arguments").isEmpty ? p.str("input") : p.str("arguments")
             if !text.isEmpty { return readable(text) }
             // Antigravity batches calls; match this one by its preview.
-            return o.list("tool_calls").first { e.preview.hasPrefix(String(Parse.compact($0.obj("args")).prefix(200))) }
+            return o.list("tool_calls").first { e.preview.hasPrefix(String(Redact.text(Parse.compact($0.obj("args"))).prefix(200))) }
                 .map { pretty($0.obj("args")) }
         }
         if [.hook, .compaction, .error].contains(e.kind) {
             // Their previews are put together in different ways, so use the one that matches.
             let a = o.obj("attachment")
             let hook = [a.str("command"), a.str("stdout"), a.str("stderr")].filter { !$0.isEmpty }.joined(separator: "\n")
-            return [hook, o.str("content"), Parse.text(o["error"])].first { !$0.isEmpty && $0.hasPrefix(e.preview.prefix(200)) }
+            return [hook, o.str("content"), Parse.text(o["error"])].first { !$0.isEmpty && Redact.text($0).hasPrefix(e.preview.prefix(200)) }
         }
         let p = o.obj("payload")
         if !p.isEmpty {
