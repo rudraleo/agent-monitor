@@ -201,4 +201,18 @@ import Testing
         let two = mine().map { a.revision($0) }
         #expect(one.count == 2 && two[0] == one[0] && two[1] != one[1])
     }
+
+    @Test func theAppOfALooseHelperIsFound() throws {
+        #expect(ProcessPlace.isHelper("herdr-core", of: "Herdr") && !ProcessPlace.isHelper("claude", of: "Claude") && !ProcessPlace.isHelper("-zsh", of: ""))
+        // macOS keeps the environment of its own programs to itself, so not one of those.
+        let python = try #require(["/Applications/Xcode.app/Contents/Developer/usr/bin/python3", "/Library/Developer/CommandLineTools/usr/bin/python3"].first(where: FileManager.default.isExecutableFile))
+        let p = Process()
+        (p.executableURL, p.arguments) = (URL(fileURLWithPath: python), ["-c", "import time; time.sleep(30)"])
+        p.environment = ["__CFBundleIdentifier": "com.example.editor"]
+        try p.run()
+        defer { p.terminate() }
+        var found: String?
+        for _ in 0..<40 where found == nil { usleep(50_000); found = ProcessSampler.environment(p.processIdentifier, "__CFBundleIdentifier") }
+        #expect(found == "com.example.editor")
+    }
 }

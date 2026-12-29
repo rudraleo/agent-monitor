@@ -107,6 +107,7 @@ struct SessionDetail: View {
     @Environment(Navigation.self) private var nav
     @AppStorage("sessionTab") private var tab: Tab = .overview
     @Environment(AppModel.self) private var model
+    @State private var hasNoWindow = false
     /// Two agents of one kind in one folder can't be told apart unless they say which session is theirs.
     private var isShared: Bool { session.statusIsEstimated && model.processes.count { $0.pid == $0.root && $0.client == session.client && $0.cwd == session.cwd } > 1 }
 
@@ -117,7 +118,8 @@ struct SessionDetail: View {
                 Spacer()
                 ResumeButton(session: session)
                 if session.pid != nil, session.machine.isEmpty {
-                    Button("Go to It", systemImage: "arrow.up.forward.app") { Task { await Jump.go(to: session, nav: nav) } }.controlSize(.small)
+                    Button("Go to It", systemImage: "arrow.up.forward.app") { Task { hasNoWindow = await !Jump.go(to: session, nav: nav) } }.controlSize(.small)
+                        .alert("This session has no window to go to", isPresented: $hasNoWindow) {} message: { Text("It runs in the background, or the app it was started from is closed.") }
                     if let pid = session.pid, !isShared { StopButton(root: pid, name: session.title).controlSize(.small) }
                 }
                 StatusPill(session: session)
