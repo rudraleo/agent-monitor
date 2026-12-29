@@ -297,7 +297,7 @@ public struct AlertEngine: Sendable {
         let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
         out.append(AlertReading(
             kind: .cost, key: "\(day.year!)-\(day.month!)-\(day.day!)-\(settings.dailyCost)\(settings.costIncludesPlan == true ? "-all" : "")", name: "", session: nil,
-            value: settings.costIncludesPlan == true ? costToday.total : costToday.api))
+            value: settings.costIncludesPlan == true ? costToday.total : costToday.total - costToday.subscription))
         return out
     }
 }

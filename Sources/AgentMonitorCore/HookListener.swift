@@ -11,7 +11,7 @@ public struct AttentionRequest: Sendable, Equatable {
     static let types: Set = ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]
 
     public init(session: String, type: String, message: String, at: Date) {
-        (self.session, self.type, self.message, self.at) = (session, type, String(message.prefix(300)), at)
+        (self.session, self.type, self.message, self.at) = (session, type, String(Redact.text(message).prefix(300)), at)
     }
 
     /// Whether this is the same request again: Grok reports one twice when its own hook and Claude Code's are both set up.

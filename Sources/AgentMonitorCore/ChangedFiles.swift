@@ -19,9 +19,9 @@ extension Store {
     ]
 
     /// The files a session's own editing tools changed, latest first. A file changed by a command is not known here.
-    public func changedFiles(_ s: SessionRow) throws -> [ChangedFile] {
+    public func changedFiles(_ s: SessionRow, ownOnly: Bool = false) throws -> [ChangedFile] {
         var f = EventFilter()
-        (f.session, f.kinds, f.limit) = (s.id, [.tool], 20_000)
+        (f.session, f.kinds, f.limit, f.ownOnly) = (s.id, [.tool], 20_000, ownOnly)
         var out: [String: ChangedFile] = [:]
         for e in try events(f).reversed() where Self.editTools.contains(e.tool.lowercased()) && e.status != "error" && e.decision != "Cancelled" {
             for p in Self.paths(e, full: { detail(e).input }) {

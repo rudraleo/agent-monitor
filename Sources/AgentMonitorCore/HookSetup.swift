@@ -86,7 +86,8 @@ public struct HookSetup: Sendable {
 extension HookSetup {
     // Claude Code tells only its status line how much of the plan is used. This passes that on and
     // then runs the status line that was there, so what the user sees stays the same.
-    private static let before = "i=$(cat); case \"$i\" in *rate_limits*) printf %s \"$i\" | /usr/bin/nc -U -w 2 \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\" >/dev/null 2>&1;; esac; "
+    // The x keeps a line end at the end of the input, which $( ) would drop.
+    private static let before = "i=$(cat; echo x); i=${i%x}; case \"$i\" in *rate_limits*) printf %s \"$i\" | /usr/bin/nc -U -w 2 \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\" >/dev/null 2>&1;; esac; "
     private static let pass = "printf %s \"$i\" | { ", end = "\n}"
 
     static func statusLine(wrapping old: String) -> String { old.isEmpty ? before + "true" : before + pass + old + end }
@@ -94,7 +95,9 @@ extension HookSetup {
     static func original(_ command: String) -> String? {
         guard command.hasPrefix(before) else { return nil }
         let rest = command.dropFirst(before.count)
-        guard rest.hasPrefix(pass), rest.hasSuffix(end) else { return "" }
+        if rest == "true" { return "" }
+        // Changed by hand since: what was written after our part is kept.
+        guard rest.hasPrefix(pass), rest.hasSuffix(end) else { return rest.contains("$i") ? "i=$(cat; echo x); i=${i%x}; " + rest : String(rest) }
         return String(rest.dropFirst(pass.count).dropLast(end.count))
     }
 

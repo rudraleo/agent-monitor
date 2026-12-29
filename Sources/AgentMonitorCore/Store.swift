@@ -215,6 +215,10 @@ public final class Store: @unchecked Sendable {
                   AND NOT EXISTS(SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool AND o.copied = 0);
                 ALTER TABLE usage ADD COLUMN write1h INTEGER NOT NULL DEFAULT 0;
                 """)
+            for r in try Row.fetchAll(db, sql: "SELECT id, title, body FROM alerts") {
+                let old: [String] = [r["title"], r["body"]], new = old.map(Redact.text)
+                if new != old { try db.execute(sql: "UPDATE alerts SET title = ?, body = ? WHERE id = ?", arguments: [new[0], new[1], r["id"] as Int64]) }
+            }
             // Sessions used to belong to the folder they were in last.
             for path in try String.fetchAll(db, sql: "SELECT path FROM files WHERE path LIKE '%.jsonl'") {
                 let id = "claudeCode:" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension
@@ -353,10 +357,10 @@ public final class Store: @unchecked Sendable {
                     LEFT JOIN (SELECT session, SUM(input) input, SUM(cache_write + cache_read) cached,
                                SUM(output) output, SUM(cost) cost FROM usage GROUP BY session) u
                       ON u.session = s.id
-                    LEFT JOIN (SELECT session, COUNT(*) calls, SUM(status = 'error' AND copied = 0) errors,
+                    LEFT JOIN (SELECT session, SUM(copied = 0) calls, SUM(status = 'error' AND copied = 0) errors,
                                SUM(copied) copied FROM events WHERE kind = 'tool' GROUP BY session) e ON e.session = s.id
                     LEFT JOIN (SELECT session, COUNT(*) n, MAX(last) last FROM agents GROUP BY session) a ON a.session = s.id
-                    WHERE s.last >= ? AND (s.model != '' OR e.calls > 0 OR EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.kind = 'reply')) ORDER BY s.last DESC
+                    WHERE s.last >= ? AND (s.model != '' OR e.calls > 0 OR e.copied > 0 OR EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.kind = 'reply')) ORDER BY s.last DESC
                     """, arguments: [since?.timeIntervalSince1970 ?? 0])
             let points = try Self.compactionPoints(db)
             return rows.compactMap(Self.session).map { s in
@@ -437,6 +441,8 @@ public final class Store: @unchecked Sendable {
         public var kinds: Set<EventKind> = []
         public var tool: String?
         public var errorsOnly = false
+        /// Leaves out what a fork copied from its original.
+        public var ownOnly = false
         public var search = ""
         public var limit = 300
         public init() {}
@@ -447,6 +453,7 @@ public final class Store: @unchecked Sendable {
         var clauses = ["1"]
         var args: [DatabaseValueConvertible] = []
         if let s = f.session { clauses.append("e.session = ?"); args.append(s) } else { clauses.append("e.copied = 0") }
+        if f.ownOnly { clauses.append("e.copied = 0") }
         if let a = f.agent { clauses.append("e.agent = ?"); args.append(a) }
         if let t = f.tool { clauses.append("e.kind = 'tool' AND e.tool = ?"); args.append(t) }
         if !f.kinds.isEmpty {
@@ -521,9 +528,9 @@ public final class Store: @unchecked Sendable {
                 sql: """
                     SELECT tool, COUNT(*) calls, SUM(status = 'error') errors, AVG(duration_ms) av,
                            MAX(duration_ms) mx, SUM(duration_ms) tot, MAX(ts) last
-                    FROM events WHERE kind = 'tool' AND ts >= ? AND (session = ? OR (? IS NULL AND copied = 0))
+                    FROM events WHERE kind = 'tool' AND ts >= ?1 AND copied = 0 AND (session = ?2 OR ?2 IS NULL)
                     GROUP BY tool ORDER BY calls DESC
-                    """, arguments: [since.timeIntervalSince1970, session, session]
+                    """, arguments: [since.timeIntervalSince1970, session]
             ).map {
                 ToolStat(
                     name: $0["tool"], calls: $0["calls"], errors: $0["errors"], averageMS: $0["av"] ?? 0,
@@ -553,20 +560,21 @@ public final class Store: @unchecked Sendable {
         case .client: "u.client"
         }
         return try pool.read { db in
-            try Row.fetchAll(
+            let rows = try Row.fetchAll(
                 db,
                 sql: """
                     SELECT \(key) k, COUNT(*) n, SUM(u.input) i, SUM(u.cache_write) w, SUM(u.cache_read) r,
                            SUM(u.output) o, SUM(u.cost) c
                     FROM usage u JOIN sessions s ON s.id = u.session WHERE u.ts >= ?
                     GROUP BY k ORDER BY c DESC, o DESC
-                    """, arguments: [since.timeIntervalSince1970]
-            ).map {
+                    """, arguments: [since.timeIntervalSince1970])
+            let folders = Dictionary(grouping: g == .branch ? Set(rows.map { ($0["k"] as String).components(separatedBy: "\n")[0] }) : []) { ($0 as NSString).lastPathComponent }
+            return rows.map {
                 var name: String = $0["k"]
                 if g == .project { name = name.isEmpty ? "Unknown project" : (name as NSString).abbreviatingWithTildeInPath }
                 if g == .branch {
                     let p = name.components(separatedBy: "\n"), branch = p.count > 1 && !p[1].isEmpty ? p[1] : "no branch"
-                    name = "\(p[0].isEmpty ? "Unknown project" : (p[0] as NSString).lastPathComponent): \(branch)"
+                    name = "\(p[0].isEmpty ? "Unknown project" : folders[(p[0] as NSString).lastPathComponent]?.count == 1 ? (p[0] as NSString).lastPathComponent : (p[0] as NSString).abbreviatingWithTildeInPath): \(branch)"
                 }
                 if g == .client { name = AgentClient(rawValue: name)?.name ?? name }
                 return UsageGroup(

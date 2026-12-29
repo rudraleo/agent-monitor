@@ -301,24 +301,49 @@ struct ClineAdapter: TranscriptAdapter {
 
 /// Aider keeps one Markdown file in each project, with every chat in it. There is no list of those projects,
 /// so it is looked for where other agents have worked and in the home folder.
-struct AiderAdapter: TranscriptAdapter {
+final class AiderAdapter: TranscriptAdapter, @unchecked Sendable {
     static let file = "/.aider.chat.history.md"
-    var folders: @Sendable () -> [String]
+    let folders: @Sendable () -> [String]
+    /// For each file, when it last changed and how long each of its chats is.
+    private var known: [String: (stamp: Int64, sizes: [Int64])] = [:]
+    /// The file being read, as its chats are asked for one after another.
+    private var last: (path: String, stamp: Int64, text: String)?
+    init(folders: @escaping @Sendable () -> [String]) { self.folders = folders }
     var savesText: Bool { true }
+
+    private func text(_ path: String) throws -> String {
+        let stamp = changed(path)
+        if let l = last, l.path == path, l.stamp == stamp { return l.text }
+        let t = try String(contentsOfFile: path, encoding: .utf8)
+        last = (path, stamp, t)
+        return t
+    }
+    private func sizes(_ path: String) -> [Int64] {
+        guard FileManager.default.fileExists(atPath: path) else { return [] }
+        let stamp = changed(path)
+        if let k = known[path], k.stamp == stamp { return k.sizes }
+        guard let t = try? text(path) else { return [] }
+        known[path] = (stamp, Self.chats(t).map { Int64($0.utf8.count) })
+        return known[path]!.sizes
+    }
 
     func discover() -> [SourceFile] {
         // macOS asks the user before an app looks into these.
-        let guarded = ["Desktop", "Documents", "Downloads"].map { home + "/" + $0 }
+        let guarded = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures"].map { home + "/" + $0 } + ["/Volumes"]
+        last = nil
         return Set(folders() + [home]).filter { d in !guarded.contains { d == $0 || d.hasPrefix($0 + "/") } }.sorted().flatMap { d -> [SourceFile] in
-            guard let text = try? String(contentsOfFile: d + Self.file, encoding: .utf8) else { return [] }
-            return Self.chats(text).indices.map { SourceFile(client: .aider, path: "\(d)\(Self.file)#\($0)", nativeID: "\((d + Self.file).hashValueForever)-\($0)") }
+            sizes(d + Self.file).indices.map { SourceFile(client: .aider, path: "\(d)\(Self.file)#\($0)", nativeID: "\((d + Self.file).hashValueForever)-\($0)") }
         }
     }
     private static func place(_ f: SourceFile) -> (path: String, chat: Int) {
         let i = f.path.lastIndex(of: "#")!
         return (String(f.path[..<i]), Int(f.path[f.path.index(after: i)...]) ?? 0)
     }
-    func revision(_ f: SourceFile) -> Int64? { changed(Self.place(f).path) }
+    /// Only the last chat can still grow, so the others are not read again for it.
+    func revision(_ f: SourceFile) -> Int64? {
+        let p = Self.place(f), all = sizes(p.path)
+        return p.chat < all.count - 1 ? all[p.chat] : changed(p.path)
+    }
 
     private static func chats(_ text: String) -> [Substring] {
         let mark = "# aider chat started at "
@@ -335,7 +360,7 @@ struct AiderAdapter: TranscriptAdapter {
     }
 
     func records(_ f: SourceFile) throws -> [JSON] {
-        let p = Self.place(f), all = Self.chats(try String(contentsOfFile: p.path, encoding: .utf8))
+        let p = Self.place(f), all = Self.chats(try text(p.path))
         guard all.indices.contains(p.chat) else { return [] }
         let started = all[p.chat].prefix { $0 != "\n" }.dropFirst(24).trimmingCharacters(in: .whitespaces)
         let format = DateFormatter()

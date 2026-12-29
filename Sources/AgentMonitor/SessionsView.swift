@@ -106,6 +106,9 @@ struct SessionDetail: View {
     let session: SessionRow
     @Environment(Navigation.self) private var nav
     @AppStorage("sessionTab") private var tab: Tab = .overview
+    @Environment(AppModel.self) private var model
+    /// Two agents of one kind in one folder can't be told apart unless they say which session is theirs.
+    private var isShared: Bool { session.statusIsEstimated && model.processes.count { $0.pid == $0.root && $0.client == session.client && $0.cwd == session.cwd } > 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -115,7 +118,7 @@ struct SessionDetail: View {
                 ResumeButton(session: session)
                 if session.pid != nil, session.machine.isEmpty {
                     Button("Go to It", systemImage: "arrow.up.forward.app") { Task { await Jump.go(to: session, nav: nav) } }.controlSize(.small)
-                    if let pid = session.pid { StopButton(root: pid, name: session.title).controlSize(.small) }
+                    if let pid = session.pid, !isShared { StopButton(root: pid, name: session.title).controlSize(.small) }
                 }
                 StatusPill(session: session)
             }

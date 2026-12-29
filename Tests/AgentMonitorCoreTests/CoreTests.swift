@@ -176,8 +176,8 @@ private func result(error: Bool = false) -> String {
     try b.indexer.update()
     let s = Dictionary(uniqueKeysWithValues: try b.store.sessions().map { ($0.nativeID, $0) })
     #expect(s["s1"]?.tokensOut == 5 && s["a-fork"]?.tokensOut == 3)
-    // The fork still shows its whole history, but totals count the call once.
-    #expect(s["a-fork"]?.toolCalls == 1)
+    // The fork still shows its whole history, but the call counts for the original only, like its cost.
+    #expect(s["a-fork"]?.toolCalls == 0 && s["a-fork"]?.copiedCalls == 1 && s["s1"]?.toolCalls == 1)
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [1])
     #expect(try b.events(.tool).count == 1)
 }
@@ -193,7 +193,7 @@ private func result(error: Bool = false) -> String {
     try b.append(asked + back, to: b.dir.path + "/projects/p/a-fork.jsonl")
     try b.indexer.update()
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [1])
-    #expect(try b.store.sessions().map(\.toolCalls) == [1, 1])
+    #expect(try b.store.sessions().map(\.toolCalls).sorted() == [0, 1])
     // History saved before this was noticed is put right.
     try b.store.pool.write { try $0.execute(sql: "UPDATE events SET copied = 0; DROP INDEX events_copies; ALTER TABLE usage DROP COLUMN write1h; DELETE FROM grdb_migrations WHERE identifier = 'v12'") }
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [2])

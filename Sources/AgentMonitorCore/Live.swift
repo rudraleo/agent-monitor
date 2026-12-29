@@ -49,7 +49,8 @@ public enum Live {
 
         // Other agents publish no live status. Take the newest session in the same
         // folder, and call it working if its transcript moved in the last 20 seconds.
-        for p in roots where owner[p.pid] == nil {
+        // The newest first, so the same process is taken each time.
+        for p in roots.sorted(by: { ($0.started, $0.pid) > ($1.started, $1.pid) }) where owner[p.pid] == nil {
             guard
                 let i = sessions.indices.first(where: {
                     sessions[$0].client == p.client && sessions[$0].machine.isEmpty && sessions[$0].pid == nil && !sessions[$0].cwd.isEmpty
