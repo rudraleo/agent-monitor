@@ -295,7 +295,7 @@ struct SessionLine: View {
                     if session.status != .ended { StatusPill(session: session) }
                 }
                 HStack(spacing: 4) {
-                    Text("\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project)\(["", "HEAD"].contains(session.branch) ? "" : " (\(session.branch))") · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
+                    Text("\(session.inBackground ? "In background · " : "")\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project)\(["", "HEAD"].contains(session.branch) ? "" : " (\(session.branch))") · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     if session.contextTokens > 0 { Text("\(Format.tokens(session.contextTokens)) context").fixedSize() }
                 }

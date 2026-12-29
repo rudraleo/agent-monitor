@@ -93,6 +93,57 @@ private func cost(_ s: Store, _ model: String) throws -> Double? {
         #expect(try title(store) == "Mac setup")
     }
 
+    @Test func theTitleAPersonChoseStays() throws {
+        let dir = try temporary("chosen"), f = dir.path + "/p/x/s1.jsonl", url = dir.appendingPathComponent("db/h.sqlite")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func own(_ t: String) -> String { #"{"type":"custom-title","customTitle":"\#(t)"}"# + "\n" }
+        let made = #"{"type":"ai-title","aiTitle":"Made up"}"# + "\n"
+        do {
+            let store = try Store(url: url), index = Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")])
+            try write(claudeLine(1) + made, f)
+            try index.update()
+            #expect(try title(store) == "Made up")
+            // Claude Code writes both again and again, its own last.
+            try write(claudeLine(1) + made + own("Mine") + made, f)
+            try index.update()
+            #expect(try title(store) == "Mine")
+            // As an earlier version left it.
+            try store.pool.write { db in
+                var state = try JSONDecoder().decode(FileState.self, from: try #require(try Data.fetchOne(db, sql: "SELECT state FROM files")))
+                (state.title, state.titleIsChosen) = ("Made up", nil)
+                try db.execute(sql: "UPDATE files SET state = ?", arguments: [try JSONEncoder().encode(state)])
+                try db.execute(sql: "UPDATE sessions SET title = 'Made up'")
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v13'")
+            }
+        }
+        let store = try Store(url: url)
+        #expect(try title(store) == "Mine")
+        try write(claudeLine(1) + made + own("Mine") + made + made, f)
+        try Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
+        #expect(try title(store) == "Mine")
+    }
+
+    @Test func aSessionMovedToTheBackgroundIsNotWaitingForYou() throws {
+        let dir = try temporary("moved"), now = Date()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(url: dir.appendingPathComponent("db/h.sqlite"))
+        for (i, n) in ["old", "new"].enumerated() { try write(claudeLine(i + 1), dir.path + "/p/x/\(n).jsonl") }
+        try Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
+        let running = [1, 2].map {
+            AgentProcess(pid: $0, ppid: 0, root: $0, name: "claude", role: "Agent", client: .claudeCode, cwd: "/w/app", started: now, cpu: 0, memory: 0, watts: 0, threads: 1)
+        }
+        let old = Live.Registered(pid: 1, sessionID: "old", status: "idle", started: now.timeIntervalSince1970, movedTo: "j")
+        let new = Live.Registered(pid: 2, sessionID: "new", status: "busy", started: now.timeIntervalSince1970, job: "j")
+        func rows(_ r: [Live.Registered]) throws -> [String: SessionRow] {
+            Dictionary(uniqueKeysWithValues: Live.join(sessions: try store.sessions(), processes: running, registry: r, hasRegistry: true, now: now).sessions.map { ($0.nativeID, $0) })
+        }
+        let both = try rows([old, new])
+        #expect(both["old"]?.status == .standby && both["old"]?.movedTo == "claudeCode:new" && both["old"]?.inBackground == false)
+        #expect(both["new"]?.status == .working && both["new"]?.inBackground == true && both["new"]?.movedTo == nil)
+        // Once the other one is closed, this is where to go on.
+        #expect(try rows([old])["old"]?.status == .idle)
+    }
+
     @Test func aFinishedProjectSessionStandsByInsteadOfWaitingForYou() throws {
         let dir = try temporary("standby"), now = Date()
         defer { try? FileManager.default.removeItem(at: dir) }

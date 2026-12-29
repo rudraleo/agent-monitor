@@ -226,6 +226,18 @@ public final class Store: @unchecked Sendable {
                 try db.execute(sql: "UPDATE sessions SET cwd = ? WHERE id = ?", arguments: [p, id])
             }
         }
+        m.registerMigration("v13") { db in
+            // The title Claude Code made used to replace the one the person chose.
+            for r in try Row.fetchAll(db, sql: "SELECT path, state FROM files WHERE path LIKE '%.jsonl'") {
+                let path: String = r["path"], id = "claudeCode:" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+                guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?)", arguments: [id]) == true,
+                    let title = ClaudeAdapter.chosenTitle(in: path), var state = try? JSONDecoder().decode(FileState.self, from: r["state"] as Data)
+                else { continue }
+                (state.title, state.titleIsGenerated, state.titleIsChosen) = (title, true, true)
+                try db.execute(sql: "UPDATE files SET state = ? WHERE path = ?", arguments: [try JSONEncoder().encode(state), path])
+                try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [Writer.clip(Redact.text(title), 200), id])
+            }
+        }
         return m
     }
 

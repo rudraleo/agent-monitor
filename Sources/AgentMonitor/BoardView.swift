@@ -48,7 +48,7 @@ struct BoardView: View {
                 Spacer()
                 Text(cards.count.formatted()).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
-            .help(status == .ended ? "Sessions that ended in the last 24 hours" : status == .standby ? "Finished their turn. Their Claude project starts the next one." : "")
+            .help(status == .ended ? "Sessions that ended in the last 24 hours" : status == .standby ? "Finished their turn. A Claude project or a background session goes on from here." : "")
             .accessibilityElement(children: .combine)
             ScrollView {
                 LazyVStack(spacing: 10) {
