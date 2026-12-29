@@ -81,6 +81,16 @@ struct ClaudeAdapter: TranscriptAdapter {
         try usage(u, id: came.str("requestId"), model: model, ts: s.last, out: out)
     }
 
+    /// The last title a person gave the session of this file.
+    static func chosenTitle(in path: String) -> String? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+            let r = data.range(of: Data(#"{"type":"custom-title""#.utf8), options: .backwards), r.lowerBound == 0 || data[r.lowerBound - 1] == 10
+        else { return nil }
+        let end = data[r.lowerBound...].firstIndex(of: 10) ?? data.endIndex
+        let title = ((try? JSONSerialization.jsonObject(with: data[r.lowerBound..<end])) as? JSON)?.str("customTitle") ?? ""
+        return title.isEmpty ? nil : title
+    }
+
     /// The folder a session began in names the folder its file is in. A session that moves about still belongs to that project.
     static func project(_ cwd: String, file: String) -> String? {
         let name = ((file as NSString).deletingLastPathComponent as NSString).lastPathComponent
@@ -136,9 +146,11 @@ struct ClaudeAdapter: TranscriptAdapter {
 
         switch o.str("type") {
         case "ai-title":
-            s.title = o.str("aiTitle"); s.titleIsGenerated = true
+            // Claude Code goes on writing its own title after the person has chosen one.
+            if s.titleIsChosen != true { s.title = o.str("aiTitle"); s.titleIsGenerated = true }
         case "custom-title":
-            s.title = o.str("customTitle"); s.titleIsGenerated = true
+            s.titleIsChosen = !o.str("customTitle").isEmpty
+            if s.titleIsChosen == true { s.title = o.str("customTitle"); s.titleIsGenerated = true }
         case "permission-mode":
             s.permissionMode = o.str("permissionMode")
         case "api-request":

@@ -204,8 +204,8 @@ struct Pill: View {
 struct StatusPill: View {
     let session: SessionRow
     var body: some View {
-        Pill(text: session.status.label, tint: session.status.tint)
-            .help(session.statusIsEstimated ? "Estimated from recent file activity; this agent publishes no live status." : "Reported by the agent.")
+        Pill(text: session.status == .standby && session.movedTo != nil ? "Moved" : session.status.label, tint: session.status.tint)
+            .help(session.movedTo != nil ? "This conversation was moved to the background and goes on there." : session.statusIsEstimated ? "Estimated from recent file activity; this agent publishes no live status." : "Reported by the agent.")
     }
 }
 

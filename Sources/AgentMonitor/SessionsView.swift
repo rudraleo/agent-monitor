@@ -214,7 +214,7 @@ struct SessionOverview: View {
                             ("Started", session.started.formatted(date: .abbreviated, time: .shortened)),
                             ("Last activity", session.last.formatted(date: .abbreviated, time: .shortened)),
                             ("Version", recorded(session.version)), ("Session id", session.nativeID),
-                        ])
+                        ] + (session.movedTo != nil ? [("Moved", "Goes on in the background")] : session.inBackground ? [("Runs", "In the background")] : []))
                     }
                     VStack(spacing: 14) {
                         Panel("Context", symbol: "square.stack.3d.up") { DetailsLink { tab = .context } } content: {

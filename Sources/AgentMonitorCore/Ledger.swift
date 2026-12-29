@@ -54,6 +54,8 @@ public struct ContextLedger: Codable, Sendable {
 struct FileState: Codable {
     var title = ""
     var titleIsGenerated = false
+    /// The person named it. Optional, so states saved before it existed still load.
+    var titleIsChosen: Bool?
     var cwd = ""
     var model = ""
     var branch = ""
