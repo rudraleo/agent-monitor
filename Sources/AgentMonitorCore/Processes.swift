@@ -222,6 +222,12 @@ public final class ProcessSampler: @unchecked Sendable {
         return Array(buf.prefix(size))
     }
 
+    /// One value from the environment a process was started with.
+    static func environment(_ pid: pid_t, _ name: String) -> String? {
+        let start = Array("\(name)=".utf8)
+        return argumentBuffer(pid).split(separator: 0).last { $0.starts(with: start) }.map { String(decoding: $0.dropFirst(start.count), as: UTF8.self) }
+    }
+
     private static func arguments(_ pid: pid_t) -> [String] {
         let buf = argumentBuffer(pid), size = buf.count
         guard size > 4 else { return [] }

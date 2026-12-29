@@ -103,23 +103,31 @@ struct HooksSection: View {
 
 @MainActor enum Jump {
     /// Brings the agent's own window forward, and its tab in Terminal and iTerm. If it has none, opens the session here.
-    static func go(to s: SessionRow, nav: Navigation) async {
-        guard s.machine.isEmpty, let pid = s.pid,
-            let app = ProcessPlace.ancestors(pid).lazy.compactMap({ NSRunningApplication(processIdentifier: $0) }).first(where: { $0.activationPolicy == .regular }),
-            app != .current, let url = app.bundleURL
-        else {
+    /// Returns whether it has one.
+    @discardableResult
+    static func go(to s: SessionRow, nav: Navigation) async -> Bool {
+        guard s.machine.isEmpty, let pid = s.pid, let app = app(of: pid), let url = app.bundleURL else {
             nav.open(session: s.id)
             nav.showMain()
-            return
+            return false
         }
         let how = NSWorkspace.OpenConfiguration()
         how.activates = true
         _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: how)
-        guard let id = app.bundleIdentifier, let tty = ProcessPlace.terminal(pid), let script = script(id, tty) else { return }
+        guard let id = app.bundleIdentifier, let tty = ProcessPlace.terminal(pid), let script = script(id, tty) else { return true }
         // macOS asks the user once, which can take a while, so not on the main thread. A no still leaves the app in front.
-        guard await offMain({ mayControl(id) }) else { return }
+        guard await offMain({ mayControl(id) }) else { return true }
         var problem: NSDictionary?
         NSAppleScript(source: script)?.executeAndReturnError(&problem)
+        return true
+    }
+
+    /// The app a process runs in. Some agents run in a helper that has come loose from its app.
+    static func app(of pid: Int32) -> NSRunningApplication? {
+        func hasWindows(_ a: NSRunningApplication) -> Bool { a.activationPolicy == .regular && a != .current }
+        if let a = ProcessPlace.ancestors(pid).lazy.compactMap({ NSRunningApplication(processIdentifier: $0) }).first(where: hasWindows) { return a }
+        if let a = NSWorkspace.shared.runningApplications.first(where: { hasWindows($0) && ProcessPlace.isUnderHelper(pid, of: $0.executableURL?.lastPathComponent ?? "") }) { return a }
+        return ProcessPlace.startedBy(pid).flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first(where: hasWindows) }
     }
 
     nonisolated private static func mayControl(_ bundle: String) -> Bool {

@@ -138,6 +138,21 @@ public enum ProcessPlace {
         return out
     }
 
+    /// The app it was started from, when it no longer runs inside that app: macOS notes the app in what it starts.
+    public static func startedBy(_ pid: Int32) -> String? {
+        ([pid] + ancestors(pid)).lazy.compactMap { ProcessSampler.environment($0, "__CFBundleIdentifier") }.first { !$0.isEmpty }
+    }
+
+    /// Whether one of the processes above it is a helper of the app with this program, as herdr-core is of Herdr.
+    public static func isUnderHelper(_ pid: Int32, of program: String) -> Bool {
+        ancestors(pid).contains { p in
+            var path = [CChar](repeating: 0, count: 4096)
+            guard proc_pidpath(p, &path, UInt32(path.count)) > 0 else { return false }
+            return isHelper((String(cString: path) as NSString).lastPathComponent, of: program)
+        }
+    }
+    static func isHelper(_ name: String, of program: String) -> Bool { program.count > 2 && name.lowercased().hasPrefix(program.lowercased() + "-") }
+
     /// Its terminal, such as "/dev/ttys003".
     public static func terminal(_ pid: Int32) -> String? {
         guard let i = info(pid), i.e_tdev != 0, i.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: i.e_tdev), S_IFCHR) else { return nil }
