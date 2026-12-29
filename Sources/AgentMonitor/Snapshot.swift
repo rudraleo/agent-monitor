@@ -74,6 +74,10 @@ import SwiftUI
         nav.showsBoard = true
         await save(dir, "Board")
         nav.showsBoard = false
+        UserDefaults.standard.set(true, forKey: "sessionsAsTree")
+        nav.listsSubagents = Set(model.sessions.filter { $0.parent != nil }.map(\.id))
+        await save(dir, "Hierarchy")
+        UserDefaults.standard.set(false, forKey: "sessionsAsTree")
         await sheet(dir, "Launch", LaunchSheet().environment(model).environment(LiveRuns()))
         // AGENTMON_RUN=<folder> holds a short real conversation there, and says no to what it asks.
         if AppModel.isTestRun, let folder = ProcessInfo.processInfo.environment["AGENTMON_RUN"] {

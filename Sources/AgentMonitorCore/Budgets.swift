@@ -89,11 +89,13 @@ public struct PlanLimit: Identifiable, Equatable, Hashable, Sendable {
         }
     }
 
+    /// Every open session goes on reporting what its own last request was told, however old. Use only grows until
+    /// the window resets, so the highest is the latest. A later reset is a new window, and an earlier one is over.
     func save(_ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT INTO limits VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET used = excluded.used, resets = excluded.resets, ts = excluded.ts
-                WHERE excluded.ts >= ts
+                WHERE excluded.resets > resets + 300 OR (excluded.resets >= resets - 300 AND (excluded.used > used OR (excluded.used = used AND excluded.ts >= ts)))
                 """, arguments: [client.rawValue, name, minutes, used, resets.timeIntervalSince1970, at.timeIntervalSince1970])
     }
 }

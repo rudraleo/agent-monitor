@@ -140,6 +140,7 @@ private func cost(_ s: Store, _ model: String) throws -> Double? {
         let both = try rows([old, new])
         #expect(both["old"]?.status == .standby && both["old"]?.movedTo == "claudeCode:new" && both["old"]?.inBackground == false)
         #expect(both["new"]?.status == .working && both["new"]?.inBackground == true && both["new"]?.movedTo == nil)
+        #expect(both["new"]?.parent == "claudeCode:old" && both["old"]?.parent == nil)
         // Once the other one is closed, this is where to go on.
         #expect(try rows([old])["old"]?.status == .idle)
     }

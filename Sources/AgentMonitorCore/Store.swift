@@ -382,7 +382,11 @@ public final class Store: @unchecked Sendable {
                 sql: """
                     SELECT s.*, u.input, u.cached, u.output, u.cost, e.calls, e.errors, e.copied, a.n AS subagents, a.last AS agents_last,
                       (SELECT b.kind FROM billing b WHERE b.session = s.id ORDER BY b.since DESC LIMIT 1) AS billing,
-                      EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.agent = '' AND \(Self.fromProject("p."))) AS in_project
+                      EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.agent = '' AND \(Self.fromProject("p."))) AS in_project,
+                      -- The last call copied is from the session it was copied from, and not from that one's own original.
+                      CASE WHEN e.copied > 0 THEN (SELECT o.session FROM events c JOIN events o ON o.call_id = c.call_id AND o.kind = 'tool'
+                        AND o.copied = 0 AND o.session != c.session
+                        WHERE c.session = s.id AND c.kind = 'tool' AND c.copied = 1 ORDER BY c.ts DESC, o.ts DESC LIMIT 1) END AS parent
                     FROM sessions s
                     LEFT JOIN (SELECT session, SUM(input) input, SUM(cache_write + cache_read) cached,
                                SUM(output) output, SUM(cost) cost FROM usage GROUP BY session) u
@@ -416,7 +420,7 @@ public final class Store: @unchecked Sendable {
             tokensOut: r["output"] ?? 0, cost: r["cost"], toolCalls: r["calls"] ?? 0,
             toolErrors: r["errors"] ?? 0, subagents: r["subagents"] ?? 0, copiedCalls: r["copied"] ?? 0,
             billing: (r["billing"] as String?).flatMap(Billing.init(rawValue:)) ?? .unknown, machine: r["machine"],
-            inProject: r["in_project"] ?? false)
+            inProject: r["in_project"] ?? false, parent: r["parent"])
     }
 
     public func context(session: String) throws -> ContextBreakdown? {
@@ -452,6 +456,13 @@ public final class Store: @unchecked Sendable {
                     last: Date(timeIntervalSince1970: $0["last"]), tokens: $0["tokens"] ?? 0,
                     cost: $0["cost"], toolCalls: $0["calls"])
             }
+        }
+    }
+
+    /// The ids of each session's subagents.
+    public func subagentIDs() throws -> [String: Set<String>] {
+        try pool.read { db in
+            try Row.fetchAll(db, sql: "SELECT session, id FROM agents").reduce(into: [:]) { $0[$1["session"] as String, default: []].insert($1["id"]) }
         }
     }
 

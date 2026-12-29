@@ -122,6 +122,11 @@ enum Page: String, CaseIterable, Identifiable {
     var companionOpen = false
     /// Whether the Sessions page shows columns by status instead of the list.
     var showsBoard = false
+    /// A subagent chosen in the list, and the session it belongs to.
+    struct Subagent: Equatable { var session: String, id: String }
+    var subagent: Subagent?
+    /// Sessions whose subagents are listed below them.
+    var listsSubagents: Set<String> = []
 
     func ask(_ question: String? = nil) {
         askFirst = question
@@ -130,6 +135,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     func open(session id: String) {
         session = id
+        subagent = nil
         showsBoard = false
         page = .sessions
     }

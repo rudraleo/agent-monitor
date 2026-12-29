@@ -108,12 +108,15 @@ def process(client, name, role, cwd, cpu, mb, watts, root=None):
     return pid
 
 
-OPEN = [("claudeCode", "claude-opus-5-6", "recipe-box", "Add a shopping list to each recipe", 5400, 160, 412000, 1000000, 4, "busy", 38),
+# The second goes on in the background from the first.
+OPEN = [("claudeCode", "claude-opus-5-6", "recipe-box", "Add a shopping list to each recipe", 2400, 40, 143000, 1000000, 1, "idle", 0),
+        ("claudeCode", "claude-opus-5-6", "recipe-box", "Add a shopping list to each recipe", 5400, 160, 412000, 1000000, 4, "busy", 38),
         ("claudeCode", "claude-sonnet-5-6", "weather-map", "Draw rain radar over the map", 3000, 90, 186000, 1000000, 1, "busy", 21),
         ("claudeCode", "claude-opus-5-6", "trail-log", "Smooth the elevation chart", 4200, 110, 248000, 1000000, 2, "idle", 1),
         ("grokCLI", "grok-4.7-build", "pixel-garden", "Add a watering can", 2600, 60, 91000, 256000, 0, "", 4)]
-for client, model, project, title, length, turns, context, window, agents, status, cpu in OPEN:
-    quiet = 5 if status == "busy" else 400
+for i, (client, model, project, title, length, turns, context, window, agents, status, cpu) in enumerate(OPEN):
+    quiet = 5 if status == "busy" else 5500 if i == 0 else 400
+    job = [{"parkedJobId": "demo"}, {"kind": "bg", "jobId": "demo"}][i] if i < 2 else {}
     native = session(client, model, project, title, now - length - quiet, length, turns, context, window, "auto" if client == "claudeCode" else "", agents)
     folder = f"{home}/Projects/{project}"
     root = process(client, "claude" if client == "claudeCode" else "grok", "Agent", folder, cpu, random.randint(380, 620), cpu * .011)
@@ -121,7 +124,7 @@ for client, model, project, title, length, turns, context, window, agents, statu
         process(client, "node", "Tool", folder, cpu * .6, 240, cpu * .006, root)
     if status:
         with open(f"{home}/.claude/sessions/{root}.json", "w") as f:
-            json.dump({"pid": root, "sessionId": native, "status": status, "startedAt": int((now - 8999) * 1000)}, f)
+            json.dump({"pid": root, "sessionId": native, "status": status, "startedAt": int((now - 8999) * 1000), **job}, f)
 for client, name, cpu, mb in (("claudeDesktop", "Claude", 3, 690), ("antigravity", "Antigravity", 5, 820)):
     process(client, name, "App", "", cpu, mb, cpu * .01)
 with open(processes, "w") as f:
