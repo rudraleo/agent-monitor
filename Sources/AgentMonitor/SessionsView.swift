@@ -100,7 +100,7 @@ struct SessionsView: View {
 }
 
 struct SessionDetail: View {
-    enum Tab: String, CaseIterable { case overview = "Overview", conversation = "Conversation", tools = "Tools", context = "Context", agents = "Subagents" }
+    enum Tab: String, CaseIterable { case overview = "Overview", conversation = "Conversation", tools = "Tools", files = "Files", context = "Context", agents = "Subagents", compare = "Compare" }
     let session: SessionRow
     @Environment(Navigation.self) private var nav
     @AppStorage("sessionTab") private var tab: Tab = .overview
@@ -123,8 +123,10 @@ struct SessionDetail: View {
             case .overview: SessionOverview(session: session, tab: $tab)
             case .conversation: EventFeed(session: session.id, newestLast: true)
             case .tools: SessionTools(session: session.id)
+            case .files: SessionFiles(session: session)
             case .context: ContextView(session: session)
             case .agents: SubagentsView(session: session.id)
+            case .compare: SessionCompare(session: session)
             }
         }
         .padding(16)
@@ -142,6 +144,25 @@ struct SessionOverview: View {
     @State private var tasks: [AgentTask] = []
     @State private var summary = ""
     @State private var summarizing = false
+    @State private var git = "Not checked"
+
+    private var others: [SessionRow] {
+        Clash.pairs(model.sessions).compactMap { $0.0.id == session.id ? $0.1 : $0.1.id == session.id ? $0.0 : nil }
+    }
+
+    /// Only for an open session on this Mac: what git says now has little to do with one that ended.
+    private func lookAtGit() async -> String {
+        let dir = session.cwd, asks = ["Desktop", "Documents", "Downloads"].contains { (dir + "/").hasPrefix(NSHomeDirectory() + "/\($0)/") }
+        guard session.status != .ended, session.machine.isEmpty, !dir.isEmpty else { return "Checked while a session is open" }
+        // macOS would ask for access to these, and nobody asked for this yet.
+        guard !asks else { return "See Files" }
+        return await offMain {
+            guard let g = GitWork(folder: dir) else { return "Not a git project" }
+            let place = g.worktree.map { "Worktree \($0)" } ?? "Main folder"
+            guard let n = g.uncommitted()?.count else { return place }
+            return "\(place), \(n == 0 ? "nothing" : n == 1 ? "1 file" : "\(n) files") uncommitted"
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -171,12 +192,17 @@ struct SessionOverview: View {
                     Label("This session was forked. \(session.copiedCalls.formatted()) earlier tool calls and their cost are counted in the original session.", systemImage: "arrow.triangle.branch")
                         .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                ForEach(others) { o in
+                    Label("“\(o.title)” is working in the same folder. Each can overwrite the other's changes.", systemImage: "folder.badge.person.crop")
+                        .font(.callout).foregroundStyle(Palette.warning).frame(maxWidth: .infinity, alignment: .leading)
+                }
                 HStack(alignment: .top, spacing: 14) {
                     Panel("Session", symbol: "info.circle") {
                         FactRows(facts: [
                             ("Computer", model.machineName(session) ?? "This Mac"), ("Agent", session.client.name), ("Model", session.model), ("Effort", recorded(session.effort)),
                             ("Folder", recorded((session.cwd as NSString).abbreviatingWithTildeInPath)),
                             ("Branch", session.branch.isEmpty ? "None" : session.branch),
+                            ("Git", git),
                             ("Permissions", recorded(session.permissionMode)), ("Started from", recorded(session.entrypoint)),
                             ("Started", session.started.formatted(date: .abbreviated, time: .shortened)),
                             ("Last activity", session.last.formatted(date: .abbreviated, time: .shortened)),
@@ -252,6 +278,7 @@ struct SessionOverview: View {
                 tools = await model.query { try $0.toolStats(since: .distantPast, session: id) } ?? []
                 context = await model.query { try $0.context(session: id) } ?? nil
                 tasks = await model.query { try $0.tasks(session: id) } ?? []
+                git = await lookAtGit()
                 samples = await model.query { try $0.samples(key: id, since: .now.addingTimeInterval(-3600)) } ?? []
                 try? await Task.sleep(for: .seconds(10))
             }

@@ -5,7 +5,7 @@
 
 Everything is made up; nothing is read from this Mac. Scripts/screenshots.sh runs it.
 """
-import json, math, os, random, sqlite3, sys, time
+import json, math, os, random, sqlite3, subprocess, sys, time
 
 home, database, processes = sys.argv[1:]
 random.seed(7)
@@ -150,3 +150,34 @@ for hours, kind, title, body in ((3, "failures", "Fix fractions in ingredient am
     db.execute("INSERT INTO alerts(ts,kind,key,session,title,body,seen) VALUES (?,?,'demo',NULL,?,?,1)", (now - hours * 3600, kind, title, body))
 db.commit()
 print(f"{db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]} invented sessions")
+
+# One project is real, so that a session has a difference to show.
+folder = f"{home}/Projects/recipe-box"
+os.makedirs(folder + "/src/list")
+
+
+def write(name, text):
+    with open(f"{folder}/{name}", "w") as f:
+        f.write(text)
+
+
+write("src/units.ts", """export function formatAmount(value: number, unit: string) {
+  return value.toFixed(2) + unit;
+}
+
+export const units = ["g", "kg", "ml", "l", "cup"];
+""")
+write("README.md", "# Recipe box\n")
+stamp = f"{int(now - 30 * day)} +0000"
+env = {"PATH": os.environ["PATH"], "HOME": home, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+for args in (["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-qm", "Start"]):
+    subprocess.run(["git", "-C", folder, *args], env=env, check=True)
+write("src/units.ts", """export function formatAmount(value: number, unit: string) {
+  const name = unit.trim();
+  const quarter = Math.round(value * 4) / 4;
+  return `${quarter} ${name}`;
+}
+
+export const units = ["g", "kg", "ml", "l", "cup", "tbsp", "tsp"];
+""")
+write("src/list/ShoppingList.tsx", "export const ShoppingList = () => null;\n")

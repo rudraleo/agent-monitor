@@ -29,6 +29,12 @@ struct Writer {
         s.utf8.count <= max ? s : String(s.prefix(max)) + "…"
     }
 
+    /// The start of a text with secrets hidden before it is cut, so none is left half shown.
+    static func safe(_ s: String, _ max: Int = 1500) -> String {
+        let start = s.utf8.count > 6000 ? String(s.prefix(6000)) : s, m = Redact.text(start)
+        return start.utf8.count < s.utf8.count && m.utf8.count <= max ? m + "…" : clip(m, max)
+    }
+
     static func isClipped(_ s: String) -> Bool { s.utf8.count > 1500 && s.hasSuffix("…") }
 
     func event(
@@ -49,8 +55,8 @@ struct Writer {
                   ts = MAX(ts, excluded.ts)
                 """
         ).execute(arguments: [
-            file.session, file.agent, ts, kind.rawValue, tool, callID, Self.clip(title, 300),
-            Self.clip(preview), status, durationMS, file.path, line.offset, long == nil ? line.length : 0,
+            file.session, file.agent, ts, kind.rawValue, tool, callID, Self.safe(title, 300),
+            Self.safe(preview), status, durationMS, file.path, line.offset, long == nil ? line.length : 0,
         ])
         if let long, let callID, preview.utf8.count > 1500 { try keep(long, callID) { $0.input = preview } }
     }
@@ -66,7 +72,7 @@ struct Writer {
                 WHERE session = ? AND call_id = ? AND status = 'running'
                 """
         ).execute(arguments: [
-            error ? "error" : "ok", Self.clip(result), decision, line.offset, long == nil ? line.length : 0, ts,
+            error ? "error" : "ok", Self.safe(result), decision, line.offset, long == nil ? line.length : 0, ts,
             file.session, callID,
         ])
         if let long, result.utf8.count > 1500 { try keep(long, callID) { $0.output = result } }
@@ -120,7 +126,7 @@ struct Writer {
                 """,
             arguments: [
                 file.session, file.client.rawValue, file.nativeID,
-                s.title.isEmpty ? "Untitled session" : Self.clip(s.title, 200), s.cwd, s.model,
+                s.title.isEmpty ? "Untitled session" : Self.safe(s.title, 200), s.cwd, s.model,
                 s.branch, s.version, s.entrypoint, s.permissionMode, s.effort, s.started, s.last,
                 s.contextTokens, s.contextWindow, s.compactions, try JSONEncoder().encode(s.ledger), file.machine,
             ])
@@ -177,7 +183,7 @@ enum Parse {
     /// The one argument that says what a call is about.
     static func toolTitle(_ input: JSON) -> String {
         let keys = [
-            "description", "command", "CommandLine", "file_path", "target_file", "AbsolutePath", "path",
+            "description", "command", "CommandLine", "file_path", "filePath", "TargetFile", "target_file", "AbsolutePath", "path",
             "pattern", "query", "url", "Url", "skill", "prompt", "toolSummary",
         ]
         for k in keys {

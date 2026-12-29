@@ -7,6 +7,7 @@ import GRDB
 public final class Archive: @unchecked Sendable {
     private let url: URL
     private let queue: DatabaseQueue
+    private var hidden = false, lastHidden: Int64 = 0
 
     init(url: URL, readonly: Bool = false) throws {
         self.url = url
@@ -20,6 +21,8 @@ public final class Archive: @unchecked Sendable {
             try $0.execute(sql: "CREATE TABLE IF NOT EXISTS bodies(event INTEGER PRIMARY KEY, ts REAL NOT NULL, input BLOB, output BLOB)")
             // The words of each body, for searching. It is kept here so it goes when the copies do.
             try $0.execute(sql: "CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(input, output, content='', contentless_delete=1, tokenize='unicode61')")
+            // Whatever is saved from now on has its secrets hidden already.
+            if try Int.fetchOne($0, sql: "SELECT EXISTS(SELECT 1 FROM bodies)") == 0 { try $0.execute(sql: "PRAGMA user_version = 1") }
         }
     }
 
@@ -34,7 +37,8 @@ public final class Archive: @unchecked Sendable {
 
     func save(_ bodies: [Body]) throws {
         try queue.write { db in
-            for b in bodies {
+            for var b in bodies {
+                (b.input, b.output) = (b.input.map(Redact.text), b.output.map(Redact.text))
                 try db.execute(
                     sql: "INSERT OR REPLACE INTO bodies VALUES (?,?,?,?)",
                     arguments: [b.event, b.ts, try b.input.map(Self.pack), try b.output.map(Self.pack)])
@@ -45,6 +49,26 @@ public final class Archive: @unchecked Sendable {
 
     private static func index(_ event: Int64, _ input: String?, _ output: String?, _ db: Database) throws {
         try db.execute(sql: "INSERT OR REPLACE INTO words(rowid, input, output) VALUES (?,?,?)", arguments: [event, input, output])
+    }
+
+    /// Hides secrets in copies saved before that was done. Returns how many it looked at; none once all are done.
+    func hideSecrets(limit: Int) throws -> Int {
+        guard !hidden else { return 0 }
+        return try queue.write { db in
+            hidden = try Int.fetchOne(db, sql: "PRAGMA user_version") ?? 0 >= 1
+            guard !hidden else { return 0 }
+            let rows = try Row.fetchAll(db, sql: "SELECT event, input, output FROM bodies WHERE event > ? ORDER BY event LIMIT ?", arguments: [lastHidden, limit])
+            for r in rows {
+                try autoreleasepool {
+                    let old = (Self.unpack(r["input"]), Self.unpack(r["output"])), new = (old.0.map(Redact.text), old.1.map(Redact.text)), id: Int64 = r["event"]
+                    guard old.0 != new.0 || old.1 != new.1 else { return }
+                    try db.execute(sql: "UPDATE bodies SET input = ?, output = ? WHERE event = ?", arguments: [try new.0.map(Self.pack), try new.1.map(Self.pack), id])
+                    try Self.index(id, new.0, new.1, db)
+                }
+            }
+            if let end = rows.last { lastHidden = end["event"] } else { try db.execute(sql: "PRAGMA user_version = 1"); hidden = true }
+            return rows.count
+        }
     }
 
     /// Adds copies saved before searching existed. Returns how many it added.
@@ -94,6 +118,7 @@ public final class Archive: @unchecked Sendable {
     }
 
     /// For tests: as if the copies were saved before searching existed.
+    func forgetSecrets() throws { try queue.write { try $0.execute(sql: "PRAGMA user_version = 0") }; (hidden, lastHidden) = (false, 0) }
     func forgetWords() throws { try queue.write { try $0.execute(sql: "INSERT INTO words(words) VALUES('delete-all')") } }
 
     private static func pack(_ s: String) throws -> Data {
@@ -124,7 +149,10 @@ extension Store {
                 FROM events e WHERE e.kept = 0 ORDER BY e.id LIMIT ?
                 """, arguments: [limit]).map { (row: Self.event($0), shared: $0["shared"] as Bool) }
         }
-        guard !rows.isEmpty else { return try archive.indexMissing(limit: limit) }
+        guard !rows.isEmpty else {
+            let n = try archive.hideSecrets(limit: limit)
+            return n > 0 ? n : try archive.indexMissing(limit: limit)
+        }
         // A fork's copied rows are read from the original's saved text.
         let bodies: [Archive.Body] = rows.compactMap { r in
             let e = r.row
@@ -149,7 +177,12 @@ extension Store {
     func keep(_ bodies: [Archive.Body]) throws {
         archiveLock.lock()
         defer { archiveLock.unlock() }
-        if savesFullText { try archive.save(bodies) }
+        guard savesFullText else { return }
+        // A call's result can come long after its arguments, which are then already saved.
+        try archive.save(bodies.map { b in
+            guard b.input == nil || b.output == nil, let old = archive.body(event: b.event, ts: b.ts) else { return b }
+            return Archive.Body(event: b.event, ts: b.ts, input: b.input ?? old.input, output: b.output ?? old.output)
+        })
     }
 
     /// Whether `o` is `e` or the row a fork copied it from.

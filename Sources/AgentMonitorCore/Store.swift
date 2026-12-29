@@ -186,6 +186,23 @@ public final class Store: @unchecked Sendable {
             // The latest report of each plan limit, one row for each window.
             try db.execute(sql: "CREATE TABLE limits(client TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, used REAL NOT NULL, resets REAL NOT NULL, ts REAL NOT NULL, PRIMARY KEY(client, name, minutes)) WITHOUT ROWID")
         }
+        m.registerMigration("v11") { db in
+            // Text read before secrets were hidden.
+            var last: Int64 = 0
+            while true {
+                let rows = try Row.fetchAll(db, sql: "SELECT id, title, preview, result FROM events WHERE id > ? ORDER BY id LIMIT 2000", arguments: [last])
+                guard let end = rows.last else { break }
+                last = end["id"]
+                for r in rows {
+                    let old: [String] = [r["title"], r["preview"], r["result"]], new = old.map(Redact.text)
+                    if new != old { try db.execute(sql: "UPDATE events SET title = ?, preview = ?, result = ? WHERE id = ?", arguments: [new[0], new[1], new[2], r["id"] as Int64]) }
+                }
+            }
+            for r in try Row.fetchAll(db, sql: "SELECT id, title FROM sessions") {
+                let old: String = r["title"], new = Redact.text(old)
+                if new != old { try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [new, r["id"] as String]) }
+            }
+        }
         return m
     }
 

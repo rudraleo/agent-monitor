@@ -254,7 +254,7 @@ import SwiftUI
         guard !fired.isEmpty else { return }
         fired.forEach(alerts.post)
         if !AppModel.isTestRun { webhooks.send(fired, store: store) }
-        if fired.contains(where: { $0.kind == .needsYou }) { Sounds.play(.needsYou) } else if fired.contains(where: { [.failures, .stuck].contains($0.kind) }) { Sounds.play(.failed) }
+        if fired.contains(where: { $0.kind == .needsYou }) { Sounds.play(.needsYou) } else if fired.contains(where: { [.failures, .stuck, .loop].contains($0.kind) }) { Sounds.play(.failed) }
         _ = await query { try $0.record(fired) }
         await alertsDidChange()
     }
@@ -419,7 +419,7 @@ import SwiftUI
             return true
         }
         var counted = -1, countedDay = Date.distantPast
-        var failures: [String: Int] = [:]
+        var failures: [String: Int] = [:], loops: [String: LoopSign] = [:]
         while !Task.isCancelled {
             await pause()
             if viewsAreBehind, isWatched { viewsAreBehind = false; revision += 1 }
@@ -454,9 +454,10 @@ import SwiftUI
                 }
                 if prune { try? store.pruneSamples(olderThan: now.addingTimeInterval(-14 * 86400)) }
                 let learned = record && watcher.observe(sessions: joined.sessions, processes: joined.processes, account: account, store: store)
-                guard count else { return (joined, answered, nil as Store.Totals?, nil as BillingSplit?, learned, nil as [String: Int]?) }
+                guard count else { return (joined, answered, nil as Store.Totals?, nil as BillingSplit?, learned, nil as [String: Int]?, nil as [String: LoopSign]?) }
                 return (joined, answered, try? store.totals(since: today), try? store.billing(since: today, planSince: account?.assumedFrom), learned,
-                        try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow)))
+                        try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow)),
+                        try? store.loops(since: now.addingTimeInterval(-AlertSettings.failureWindow)))
             }
             if sessions != result.0.sessions {
                 sessions = result.0.sessions
@@ -470,6 +471,7 @@ import SwiftUI
             if let t = result.2, t != self.today { self.today = t }
             if let b = result.3, b != todayBilling { todayBilling = b }
             if let f = result.5 { failures = f }
+            if let l = result.6 { loops = l }
             if count { await countBudgets() }
             if result.4 {
                 self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
@@ -477,7 +479,7 @@ import SwiftUI
             }
             let readings = AlertEngine.readings(
                 sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
-                failures: failures, budgets: budgets, limits: limits, historyIsCurrent: historyIsCurrent)
+                failures: failures, loops: loops, budgets: budgets, limits: limits, historyIsCurrent: historyIsCurrent)
             await fire(engine.evaluate(readings, settings: alertSettings))
             if due("health", 60) {
                 await checkHooks()

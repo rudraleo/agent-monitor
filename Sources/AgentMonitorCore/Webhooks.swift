@@ -73,6 +73,12 @@ public struct WebhookMessage: Equatable, Sendable {
         title = String(title.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(200))
         // This alert's own text quotes the command the agent wants to run.
         body = a.kind == .needsYou ? "It is waiting for a permission or an answer." : a.body
+        // These name a command, a file, a folder or another session.
+        if a.kind == .loop { body = "It keeps making the same call, or editing the same file, while calls fail." }
+        if a.kind == .clash {
+            if !includesNames { title = "Two agents are working in the same folder" }
+            body = "Each can overwrite the other's changes."
+        }
     }
 
     public init(testAt time: Date = .now) {

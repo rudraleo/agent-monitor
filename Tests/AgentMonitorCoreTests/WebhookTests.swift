@@ -60,6 +60,7 @@ private final class StandIn {
         for k in AlertKind.allCases {
             let m = WebhookMessage(AlertEngine.example(k, settings: AlertSettings()), includesNames: false)
             #expect(!(m.title + m.body).contains("login") && !m.title.isEmpty && !m.body.isEmpty)
+            #expect(!WebhookMessage(AlertEngine.example(k, settings: AlertSettings()), includesNames: true).body.contains("npm"))
         }
         let cost = WebhookMessage(AlertEngine.example(.cost, settings: AlertSettings()), includesNames: false)
         #expect(cost.title == "API charges have reached $200 today")

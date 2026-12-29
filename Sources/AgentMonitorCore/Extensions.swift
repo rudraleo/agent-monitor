@@ -140,6 +140,23 @@ public struct MCPServer: Sendable, Hashable {
 
 /// Hides values that look like credentials before anything is shown.
 enum Redact {
+    /// Keys and tokens in forms their makers publish, private keys, passwords in addresses, and values given to a name like "token".
+    private static let patterns: [(NSRegularExpression, String)] = [
+        (#"\b(?:sk-(?=[\w-]*\d)[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|glpat-[\w-]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|xai-[A-Za-z0-9]{40,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[\w-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|SG\.[\w-]{20,}\.[\w-]{20,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,})"#, "•••"),
+        (#"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)"#, "•••"),
+        (#"(://[^\s/:@"']{0,100}:)[^\s/@"']{3,200}@"#, "$1•••@"),
+        (#"(?i)((?:api[_-]?key|secret|token|passwd|password|access[_-]?key|authorization)(?:\\?["'])?\s{0,3}[:=]\s{0,3}(?:\\?["'])?(?:bearer\s+|basic\s+)?)(?=[A-Za-z+/=_~-]{0,200}\d)(?=[\d+/=_~-]{0,200}[A-Za-z])[\w+/=~-]{20,}"#, "$1•••"),
+    ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+
+    /// Text without the secrets it can recognise. It can't know every kind.
+    static func text(_ s: String) -> String {
+        var out = s
+        for (p, with) in patterns where p.firstMatch(in: out, range: NSRange(location: 0, length: out.utf16.count)) != nil {
+            out = p.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: out.utf16.count), withTemplate: with)
+        }
+        return out
+    }
+
     private static let words = ["key", "token", "secret", "password", "passwd", "auth", "credential", "bearer", "cookie"]
     static func isSecret(_ name: String) -> Bool { words.contains { name.lowercased().contains($0) } }
 
