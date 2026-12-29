@@ -16,10 +16,7 @@
 A native macOS app that shows what your AI coding agents are doing: their conversations, tool calls, context, tokens,
 cost, subagents, and the CPU, memory and power they use. It reads Claude Code, Codex, Grok CLI, Grok Build (formerly Cursor) and Antigravity.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="Screenshots/dashboard-dark.png">
-  <img src="Screenshots/dashboard-light.png" alt="The dashboard: working sessions, tokens, CPU, memory, power, each agent, where tokens go and cost by model">
-</picture>
+<img src="Screenshots/dashboard-dark.png" alt="The dashboard: working sessions, tokens, CPU, memory, power, each agent, where tokens go and cost by model">
 
 - **Live sessions:** who is working, who is waiting for you, and how full each context is.
 - **Everything an agent did:** prompts, replies, tool calls and their results, subagents and tasks, with search.
