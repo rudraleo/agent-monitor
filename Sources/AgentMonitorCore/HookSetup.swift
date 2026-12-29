@@ -81,9 +81,45 @@ public struct HookSetup: Sendable {
     }
 }
 
+// MARK: Plan limits
+
+extension HookSetup {
+    // Claude Code tells only its status line how much of the plan is used. This passes that on and
+    // then runs the status line that was there, so what the user sees stays the same.
+    private static let before = "i=$(cat); case \"$i\" in *rate_limits*) printf %s \"$i\" | /usr/bin/nc -U -w 2 \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\" >/dev/null 2>&1;; esac; "
+    private static let pass = "printf %s \"$i\" | { ", end = "\n}"
+
+    static func statusLine(wrapping old: String) -> String { old.isEmpty ? before + "true" : before + pass + old + end }
+    /// The command that was there, or nil if this is not ours.
+    static func original(_ command: String) -> String? {
+        guard command.hasPrefix(before) else { return nil }
+        let rest = command.dropFirst(before.count)
+        guard rest.hasPrefix(pass), rest.hasSuffix(end) else { return "" }
+        return String(rest.dropFirst(pass.count).dropLast(end.count))
+    }
+
+    private func line() throws -> JSON {
+        guard let d = FileManager.default.contents(atPath: file(.claudeCode)!) else { return [:] }
+        guard let o = PluginContents.object(d) else { throw ToolError("settings.json is not valid JSON, so it was left alone.") }
+        guard let l = o["statusLine"] else { return [:] }
+        guard let l = l as? JSON, l.str("type") == "command" else { throw ToolError("The status line in settings.json has an unexpected form, so it was left alone.") }
+        return l
+    }
+    public var readsLimits: Bool { ((try? line()).map { Self.original($0.str("command")) } ?? nil) != nil }
+
+    public func setReadsLimits(_ on: Bool) throws {
+        var l = try line()
+        let command = l.str("command"), old = Self.original(command)
+        guard (old != nil) != on else { return }
+        let new = on ? Self.statusLine(wrapping: command) : old!
+        (l["type"], l["command"]) = ("command", new)
+        try JSONFile.set(file(.claudeCode)!, ["statusLine"], new.isEmpty ? nil : l)
+    }
+}
+
 /// Where a process runs, for bringing its window forward.
 public enum ProcessPlace {
-    private static func info(_ pid: Int32) -> proc_bsdinfo? {
+    static func info(_ pid: Int32) -> proc_bsdinfo? {
         var i = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, size) == size ? i : nil

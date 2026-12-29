@@ -206,3 +206,22 @@ public final class ProcessSampler: @unchecked Sendable {
         return out
     }
 }
+
+/// Ends an agent and what it started, when the user asks.
+public enum ProcessStop {
+    /// Asks them to quit, or with `force` ends them at once. Returns how many were signalled.
+    /// Process ids are used again, so each must still be the process that was shown.
+    @discardableResult
+    public static func stop(_ group: [AgentProcess], force: Bool = false) -> Int {
+        let own = Set([getpid()] + ProcessPlace.ancestors(getpid()))
+        // The agent first, so it can end its own commands and doesn't start new ones.
+        let order = group.sorted { a, b in (a.pid == a.root ? 0 : 1, a.pid) < (b.pid == b.root ? 0 : 1, b.pid) }
+        return order.filter { $0.pid > 1 && !own.contains($0.pid) && isSame($0) && kill($0.pid, force ? SIGKILL : SIGTERM) == 0 }.count
+    }
+    public static func isRunning(_ p: AgentProcess) -> Bool { isSame(p) }
+
+    private static func isSame(_ p: AgentProcess) -> Bool {
+        guard let i = ProcessPlace.info(p.pid), i.pbi_uid == getuid(), i.pbi_status != UInt32(SZOMB) else { return false }
+        return abs(Double(i.pbi_start_tvsec) + Double(i.pbi_start_tvusec) / 1e6 - p.started.timeIntervalSince1970) < 0.01
+    }
+}

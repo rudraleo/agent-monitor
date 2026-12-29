@@ -277,7 +277,7 @@ struct SessionLine: View {
                     if session.status != .ended { StatusPill(session: session) }
                 }
                 HStack(spacing: 4) {
-                    Text("\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project) · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
+                    Text("\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project)\(["", "HEAD"].contains(session.branch) ? "" : " (\(session.branch))") · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     if session.contextTokens > 0 { Text("\(Format.tokens(session.contextTokens)) context").fixedSize() }
                 }
@@ -304,6 +304,8 @@ struct MenuPanel: View {
                 MetricCard(label: "Memory", value: Format.bytes(UInt64(model.now.memory)), tint: Palette.memory)
             }
             .fixedSize(horizontal: false, vertical: true)
+            ForEach(model.budgets.filter { $0.isOver || $0.willGoOver }.prefix(2)) { BudgetLine(state: $0) }
+            ForEach(model.limits.filter { $0.used >= 75 || $0.runsOut != nil }.prefix(3)) { LimitLine(limit: $0) }
             if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
             ForEach(model.live.filter { $0.status != .needsYou }.prefix(6)) { s in
                 Button { nav.open(session: s.id); show() } label: { SessionLine(session: s) }.buttonStyle(.plain)

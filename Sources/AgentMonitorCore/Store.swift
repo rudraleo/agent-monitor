@@ -182,6 +182,10 @@ public final class Store: @unchecked Sendable {
                 try db.execute(sql: "UPDATE sessions SET cwd = ? WHERE id = ?", arguments: [cwd, session])
             }
         }
+        m.registerMigration("v10") { db in
+            // The latest report of each plan limit, one row for each window.
+            try db.execute(sql: "CREATE TABLE limits(client TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, used REAL NOT NULL, resets REAL NOT NULL, ts REAL NOT NULL, PRIMARY KEY(client, name, minutes)) WITHOUT ROWID")
+        }
         return m
     }
 
@@ -202,7 +206,7 @@ public final class Store: @unchecked Sendable {
     }
 
     /// Splits cost by who pays. Claude usage with no saved sign-in counts as the plan's from `planSince`.
-    public func billing(since: Date, planSince: Date?) throws -> BillingSplit {
+    public func billing(since: Date, planSince: Date?, project: String = "", client: AgentClient? = nil) throws -> BillingSplit {
         try pool.read { db in
             var out = BillingSplit()
             let rows = try Row.fetchAll(
@@ -210,8 +214,9 @@ public final class Store: @unchecked Sendable {
                     SELECT COALESCE(
                       (SELECT b.kind FROM billing b WHERE b.session = u.session AND b.since <= u.ts ORDER BY b.since DESC LIMIT 1),
                       CASE WHEN u.client = 'claudeCode' AND u.ts >= ? THEN 'assumed' ELSE 'unknown' END) k, SUM(u.cost) c
-                    FROM usage u WHERE u.ts >= ? GROUP BY k
-                    """, arguments: [planSince?.timeIntervalSince1970 ?? .greatestFiniteMagnitude, since.timeIntervalSince1970])
+                    FROM usage u WHERE u.ts >= ?\(project.isEmpty ? "" : " AND u.session IN (SELECT id FROM sessions WHERE cwd = ?)")\(client == nil ? "" : " AND u.client = ?") GROUP BY k
+                    """, arguments: StatementArguments([planSince?.timeIntervalSince1970 ?? .greatestFiniteMagnitude, since.timeIntervalSince1970] as [any DatabaseValueConvertible])
+                    + StatementArguments((project.isEmpty ? [] : [project]) + (client.map { [$0.rawValue] } ?? [])))
             for r in rows {
                 let cost: Double = r["c"] ?? 0
                 switch r["k"] as String {
@@ -502,12 +507,13 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    public enum Grouping: String, CaseIterable, Sendable { case model = "Model", project = "Project", client = "Agent" }
+    public enum Grouping: String, CaseIterable, Sendable { case model = "Model", project = "Project", branch = "Branch", client = "Agent" }
 
     public func usage(since: Date, by g: Grouping) throws -> [UsageGroup] {
         let key = switch g {
         case .model: "u.model"
         case .project: "s.cwd"
+        case .branch: "s.cwd || char(10) || s.branch"
         case .client: "u.client"
         }
         return try pool.read { db in
@@ -522,6 +528,10 @@ public final class Store: @unchecked Sendable {
             ).map {
                 var name: String = $0["k"]
                 if g == .project { name = name.isEmpty ? "Unknown project" : (name as NSString).abbreviatingWithTildeInPath }
+                if g == .branch {
+                    let p = name.components(separatedBy: "\n"), branch = p.count > 1 && !p[1].isEmpty ? p[1] : "no branch"
+                    name = "\(p[0].isEmpty ? "Unknown project" : (p[0] as NSString).lastPathComponent): \(branch)"
+                }
                 if g == .client { name = AgentClient(rawValue: name)?.name ?? name }
                 return UsageGroup(
                     name: name, requests: $0["n"], input: $0["i"], cacheWrite: $0["w"],

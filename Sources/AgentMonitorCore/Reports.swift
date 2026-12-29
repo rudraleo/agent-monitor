@@ -10,6 +10,16 @@ public struct Reports {
         public var json: Data {
             get throws { try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]) }
         }
+        public var csv: Data {
+            func cell(_ v: Any?) -> String {
+                guard let v, !(v is NSNull) else { return "" }
+                guard var s = v as? String else { return "\(v)" }
+                // A spreadsheet would run text that starts like this as a formula.
+                if let f = s.first, "=+-@\t\r".contains(f) { s = "'" + s }
+                return s.contains(where: { ",\"\n\r\r\n".contains($0) }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+            }
+            return Data(([columns] + rows.map { r in columns.map { cell(r[$0]) } }).map { $0.joined(separator: ",") + "\r\n" }.joined().utf8)
+        }
     }
     public struct Kind: Sendable {
         public var name, about: String
@@ -20,7 +30,7 @@ public struct Reports {
     public static let all: [Kind] = [
         Kind(name: "overview", about: "Cost, tokens, tool calls and health for a period. Cost is at API list prices, split by who pays.", options: ["days"]),
         Kind(name: "sessions", about: "Agent sessions with cost, tokens, calls and failures. Sort by recent, cost, tokens, calls or failures.", options: ["days", "sort", "limit"]),
-        Kind(name: "usage", about: "Requests, tokens and cost grouped by model, project, agent or day.", options: ["days", "by"]),
+        Kind(name: "usage", about: "Requests, tokens and cost grouped by model, project, branch, agent or day. A session counts for the branch it was last on.", options: ["days", "by"]),
         Kind(name: "tools", about: "How often each tool was called, how often it failed and how long it took.", options: ["days", "limit"]),
         Kind(name: "alerts", about: "Recent alerts: agents that needed an answer, got stuck, kept failing or passed a limit.", options: ["limit"]),
         Kind(name: "search", about: "Finds text in prompts, replies and tool calls.", showsText: true, options: ["query", "limit"]),
@@ -30,7 +40,9 @@ public struct Reports {
     let store: Store
     /// Off, no prompt, reply, command or session name appears. A session's name is often its first prompt.
     let includesText: Bool
-    public init(store: Store, includesText: Bool) { (self.store, self.includesText) = (store, includesText) }
+    /// The most rows one report returns.
+    let most: Int
+    public init(store: Store, includesText: Bool, most: Int = 200) { (self.store, self.includesText, self.most) = (store, includesText, most) }
 
     public func run(_ name: String, _ o: [String: Any] = [:], now: Date = .now) throws -> Table {
         guard let kind = Self.all.first(where: { $0.name == name }) else { throw ToolError("There is no report called \(name).") }
@@ -44,7 +56,7 @@ public struct Reports {
             guard options.contains(v) else { throw ToolError("\(k) must be one of \(options.joined(separator: ", ")).") }
             return v
         }
-        let days = int("days", 7, 3650), since = now.addingTimeInterval(-Double(days) * 86400), limit = int("limit", 25, 200)
+        let days = int("days", 7, 3650), since = o["since"] as? Date ?? now.addingTimeInterval(-Double(days) * 86400), limit = int("limit", min(25, most), most)
         let iso = { (d: Date) in d.formatted(.iso8601) }
         let money = { (v: Double?) -> Any in v.map { ($0 * 10000).rounded() / 10000 } ?? NSNull() }
         switch name {
@@ -68,15 +80,15 @@ public struct Reports {
             }
             let rows = s.prefix(limit).map { s -> [String: Any] in
                 var r: [String: Any] = [
-                    "session": s.id, "agent": s.client.name, "project": s.project, "model": s.model, "last_active": iso(s.lastActivity), "cost_usd": money(s.cost),
+                    "session": s.id, "agent": s.client.name, "project": s.project, "branch": s.branch, "model": s.model, "last_active": iso(s.lastActivity), "cost_usd": money(s.cost),
                     "tokens": s.totalTokens, "tool_calls": s.toolCalls, "failed_calls": s.toolErrors, "subagents": s.subagents,
                 ]
                 if includesText { r["title"] = s.title }
                 return r
             }
-            return Table(columns: (includesText ? ["title"] : []) + ["agent", "project", "model", "last_active", "cost_usd", "tokens", "tool_calls", "failed_calls", "subagents", "session"], rows: rows)
+            return Table(columns: (includesText ? ["title"] : []) + ["agent", "project", "branch", "model", "last_active", "cost_usd", "tokens", "tool_calls", "failed_calls", "subagents", "session"], rows: rows)
         case "usage":
-            let by = try choice("by", ["model", "project", "agent", "day"])
+            let by = try choice("by", ["model", "project", "branch", "agent", "day"])
             if by == "day" {
                 let rows = try store.pool.read {
                     try Row.fetchAll($0, sql: """
@@ -86,7 +98,7 @@ public struct Reports {
                 }
                 return Table(columns: ["day", "requests", "tokens", "cost_usd"], rows: rows.map { ["day": $0["d"] as String, "requests": $0["n"] as Int, "tokens": $0["t"] as Int, "cost_usd": money($0["c"])] })
             }
-            let g: Store.Grouping = by == "model" ? .model : by == "project" ? .project : .client
+            let g: Store.Grouping = by == "model" ? .model : by == "project" ? .project : by == "branch" ? .branch : .client
             return Table(columns: [by, "requests", "new_input", "cache_written", "cache_read", "output", "cost_usd"], rows: try store.usage(since: since, by: g).map {
                 [by: $0.name, "requests": $0.requests, "new_input": $0.input, "cache_written": $0.cacheWrite, "cache_read": $0.cacheRead, "output": $0.output, "cost_usd": money($0.cost)]
             })
@@ -127,7 +139,7 @@ public struct Reports {
             "days": ["type": "integer", "description": "How many days back to look. 7 if left out.", "minimum": 1],
             "limit": ["type": "integer", "description": "The most rows to return, up to 200.", "minimum": 1, "maximum": 200],
             "sort": ["type": "string", "enum": ["recent", "cost", "tokens", "calls", "failures"]],
-            "by": ["type": "string", "enum": ["model", "project", "agent", "day"]],
+            "by": ["type": "string", "enum": ["model", "project", "branch", "agent", "day"]],
             "query": ["type": "string", "description": "Text to find; case is ignored."],
             "session": ["type": "string", "description": "A session id from the sessions report."],
         ]

@@ -32,6 +32,8 @@ public struct TurnReport: Sendable, Equatable {
 public enum HookEvent: Sendable, Equatable {
     case attention(AttentionRequest)
     case turn(TurnReport)
+    /// From Claude Code's status line.
+    case limits([PlanLimit])
 
     /// A command may name its agent on a line before the JSON. Without one it is Claude Code's,
     /// or Grok's, which also runs the hooks in Claude Code's settings.
@@ -43,6 +45,12 @@ public enum HookEvent: Sendable, Equatable {
         }
         guard let o = (try? JSONSerialization.jsonObject(with: json)) as? JSON else { return nil }
         if o["hookEventName"] != nil { client = .grokCLI }
+        if o["rate_limits"] != nil, o["hook_event_name"] == nil {
+            let l = PlanLimit.claude(o, now: now)
+            guard client == .claudeCode, !l.isEmpty else { return nil }
+            self = .limits(l)
+            return
+        }
         let id = o.str("session_id").isEmpty ? o.str("sessionId") : o.str("session_id")
         guard !id.isEmpty else { return nil }
         let session = "\(client.rawValue):\(id)", event = o.str("hook_event_name"), kind = o.str("notification_type")

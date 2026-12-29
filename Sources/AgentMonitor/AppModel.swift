@@ -139,7 +139,7 @@ import SwiftUI
     @ObservationIgnored private var historyIsCurrent = false
     var alertSettings = AppModel.savedAlertSettings() {
         didSet {
-            guard let d = try? JSONEncoder().encode(alertSettings) else { return }
+            guard !AppModel.isTestRun, let d = try? JSONEncoder().encode(alertSettings) else { return }
             UserDefaults.standard.set(String(decoding: d, as: UTF8.self), forKey: "alertSettings")
         }
     }
@@ -167,6 +167,23 @@ import SwiftUI
     private(set) var hooksOn: Set<AgentClient> = []
     private(set) var agentsPresent: Set<AgentClient> = []
     private(set) var hooksChecked = false
+    private(set) var readsLimits = false
+    private(set) var limits: [PlanLimit] = []
+    private(set) var budgets: [BudgetState] = []
+
+    func countBudgets() async {
+        let all = alertSettings.budgets, plan = account?.assumedFrom
+        let s = await query { store in try all.map { try store.state($0, planSince: plan) } } ?? []
+        if s != budgets { budgets = s }
+        let l = await query { try $0.limits() } ?? []
+        if l != limits { limits = l }
+    }
+    func setReadsLimits(_ on: Bool) async -> String? {
+        var problem: String?
+        do { try await offMainThrowing { try Self.hookSetup.setReadsLimits(on) } } catch { problem = error.localizedDescription }
+        await checkHooks()
+        return problem
+    }
     var canTurnOnHook: Bool { hooksChecked && agentsPresent.contains(.claudeCode) && !hooksOn.contains(.claudeCode) }
     nonisolated private static var hookSetup: HookSetup { HookSetup(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }
 
@@ -176,7 +193,21 @@ import SwiftUI
         }
         if on != hooksOn { hooksOn = on }
         if present != agentsPresent { agentsPresent = present }
+        let reads = await offMain { Self.hookSetup.readsLimits }
+        if reads != readsLimits { readsLimits = reads }
         if !hooksChecked { hooksChecked = true }
+    }
+    /// For pictures of the app.
+    func showExampleBudgets() async {
+        guard AppModel.isTestRun else { return }
+        var all = Budget(), one = Budget()
+        (all.amount, one.amount, one.period) = (4000, 150, .week)
+        one.client = .claudeCode
+        alertSettings.budgets = [all, one]
+        _ = await query { try $0.save([
+            PlanLimit(client: .claudeCode, minutes: 300, used: 62, resets: .now + 2.6 * 3600, at: .now), PlanLimit(client: .claudeCode, minutes: 10080, used: 31, resets: .now + 4 * 86400, at: .now),
+        ]) }
+        await countBudgets()
     }
     /// For pictures of the app: two invented questions, until the next look at the processes.
     func showExampleQuestion() {
@@ -290,6 +321,9 @@ import SwiftUI
                     switch event {
                     case .attention(let r): await self?.received(r)
                     case .turn(let t): await self?.received(t)
+                    case .limits(let l):
+                        _ = await self?.query { try $0.save(l) }
+                        await self?.countBudgets()
                     }
                 }
             }
@@ -436,13 +470,14 @@ import SwiftUI
             if let t = result.2, t != self.today { self.today = t }
             if let b = result.3, b != todayBilling { todayBilling = b }
             if let f = result.5 { failures = f }
+            if count { await countBudgets() }
             if result.4 {
                 self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
                 historyChanged()
             }
             let readings = AlertEngine.readings(
                 sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
-                failures: failures, historyIsCurrent: historyIsCurrent)
+                failures: failures, budgets: budgets, limits: limits, historyIsCurrent: historyIsCurrent)
             await fire(engine.evaluate(readings, settings: alertSettings))
             if due("health", 60) {
                 await checkHooks()

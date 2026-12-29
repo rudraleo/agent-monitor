@@ -22,14 +22,15 @@ if command == "mcp" || Reports.all.contains(where: { $0.name == command }) {
             exit(0)
         }
         // The person at the keyboard can already read these files, so text is shown.
-        var options: [String: Any] = [:], rest = Array(args.dropFirst()), asJSON = false
+        var options: [String: Any] = [:], rest = Array(args.dropFirst()), asJSON = false, asCSV = false
         while !rest.isEmpty {
             let a = rest.removeFirst()
-            if a == "--json" { asJSON = true } else if a.hasPrefix("--"), !rest.isEmpty { options[String(a.dropFirst(2))] = rest.removeFirst() }
+            if a == "--json" { asJSON = true } else if a == "--csv" { asCSV = true } else if a.hasPrefix("--"), !rest.isEmpty { options[String(a.dropFirst(2))] = rest.removeFirst() }
             else { options[command == "conversation" ? "session" : "query"] = a }
         }
         let t = try Reports(store: history, includesText: true).run(command, options)
         if asJSON { print(String(decoding: try t.json, as: UTF8.self)); exit(0) }
+        if asCSV { FileHandle.standardOutput.write(t.csv); exit(0) }
         func cell(_ v: Any?) -> String { v == nil || v is NSNull ? "-" : String("\(v!)".replacingOccurrences(of: "\n", with: " ").prefix(60)) }
         let widths = t.columns.map { c in max(c.count, t.rows.map { cell($0[c]).count }.max() ?? 0) }
         func line(_ v: [String]) { print(zip(v, widths).map { $0.padding(toLength: $1, withPad: " ", startingAt: 0) }.joined(separator: "  ")) }
@@ -41,7 +42,7 @@ if command == "mcp" || Reports.all.contains(where: { $0.name == command }) {
 
 func usage() {
     print("""
-        Usage: agentmon <report> [--days 7] [--limit 25] [--json]
+        Usage: agentmon <report> [--days 7] [--limit 25] [--json | --csv]
 
         """ + Reports.all.map { "  \($0.name.padding(toLength: 14, withPad: " ", startingAt: 0))\($0.about)" }.joined(separator: "\n") + """
 
@@ -120,6 +121,7 @@ case "listen":
         switch e {
         case .attention(let r): print(r.type, r.session, r.message)
         case .turn(let t): print(t.isWorking ? "working" : "idle", t.session)
+        case .limits(let l): print(l.map { "\($0.client.name) \($0.window): \($0.used)%" }.joined(separator: "\n"))
         }
         exit(0)
     }

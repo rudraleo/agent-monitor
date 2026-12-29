@@ -6,7 +6,7 @@ import Testing
 @Suite struct HookEventTests {
     private func event(_ json: String, from: String = "") -> HookEvent? { HookEvent(Data(((from.isEmpty ? "" : from + "\n") + json).utf8)) }
     private func session(_ e: HookEvent?) -> String? {
-        switch e { case .attention(let r): "asks " + r.session; case .turn(let t): (t.isWorking ? "works " : "idle ") + t.session; case nil: nil }
+        switch e { case .attention(let r): "asks " + r.session; case .turn(let t): (t.isWorking ? "works " : "idle ") + t.session; case .limits: "limits"; case nil: nil }
     }
 
     @Test func onlyRequestsForTheUserRaiseAttention() {
