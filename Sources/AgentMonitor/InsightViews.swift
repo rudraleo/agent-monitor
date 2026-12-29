@@ -13,7 +13,7 @@ struct BusyHoursPanel: View {
         let most = max(counts.values.max() ?? 0, 1)
         Panel("When agents work", symbol: "calendar") {
             if let top = hours.max(by: { $0.calls < $1.calls }) {
-                Text("Busiest: \(calendar.weekdaySymbols[top.weekday]) at \(Self.hour(top.hour)), \(top.calls.formatted()) calls").font(.caption).foregroundStyle(.secondary)
+                Text("Busiest: \(calendar.weekdaySymbols[top.weekday]) at \(Self.hour(top.hour)), \(Format.calls(top.calls))").font(.caption).foregroundStyle(.secondary)
             }
         } content: {
             Grid(horizontalSpacing: 2, verticalSpacing: 2) {
@@ -25,7 +25,7 @@ struct BusyHoursPanel: View {
                             RoundedRectangle(cornerRadius: 2.5)
                                 .fill(n == 0 ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(Palette.blue.opacity(Self.strength(n, most))))
                                 .frame(maxWidth: .infinity, minHeight: 14, maxHeight: .infinity)
-                                .help("\(calendar.weekdaySymbols[d]) at \(Self.hour(h)): \(n.formatted()) calls")
+                                .help("\(calendar.weekdaySymbols[d]) at \(Self.hour(h)): \(Format.calls(n))")
                                 .accessibilityHidden(true)
                         }
                     }

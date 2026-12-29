@@ -6,6 +6,7 @@ import SwiftUI
 
 enum Format {
     static func bytes(_ v: UInt64) -> String { Int64(clamping: v).formatted(.byteCount(style: .memory)) }
+    static func calls(_ n: Int) -> String { n == 1 ? "1 call" : "\(n.formatted()) calls" }
     static func tokens(_ v: Int) -> String { v.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))) }
     static func cost(_ v: Double?) -> String {
         guard let v else { return "No price" }
