@@ -179,7 +179,7 @@ Closing the window ends the conversation, which can be resumed.
 
 ## Other computers
 
-Settings > Computers copies Claude Code, Grok CLI and Codex conversations from another computer with `rsync` over SSH, every three minutes. Only conversation files
+Settings > Computers copies Claude Code, Grok CLI, Codex, Antigravity and Grok Build conversations from another computer with `rsync` over SSH, every three minutes. Only conversation files
 are copied, whole, into `~/Library/Application Support/AgentMonitor/machines`. It needs an SSH key that works without a password, and one earlier `ssh` connection.
 Status is estimated and there is no CPU, memory or "needs you" for them.
 

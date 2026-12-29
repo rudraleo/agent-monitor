@@ -109,23 +109,36 @@ public final class HookListener: @unchecked Sendable {
         self.fd = fd
         self.path = path
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "hooks", qos: .utility))
+        // Each message is read on its own, so one that never ends doesn't hold up the others.
+        let readers = DispatchQueue(label: "hooks.read", qos: .utility, attributes: .concurrent)
+        let free = DispatchSemaphore(value: 16)
         source.setEventHandler {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { return }
-            defer { close(client) }
-            var limit = timeval(tv_sec: 2, tv_usec: 0)
-            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-            var data = Data()
-            var buffer = [UInt8](repeating: 0, count: 16384)
-            while data.count < 1 << 20 {
-                let n = read(client, &buffer, buffer.count)
-                if n <= 0 { break }
-                data.append(contentsOf: buffer[0..<n])
+            guard free.wait(timeout: .now() + 2) == .success else { close(client); return }
+            let arrived = Date()
+            readers.async {
+                defer { close(client); free.signal() }
+                if let e = HookEvent(Self.message(client, until: arrived + 2), now: arrived) { onEvent(e) }
             }
-            if let e = HookEvent(data) { onEvent(e) }
         }
         source.setCancelHandler { close(fd) }
         source.resume()
+    }
+
+    private static func message(_ client: Int32, until end: Date) -> Data {
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16384)
+        while data.count < 1 << 20 {
+            let left = end.timeIntervalSinceNow
+            guard left > 0 else { break }
+            var limit = timeval(tv_sec: Int(left), tv_usec: Int32(left.truncatingRemainder(dividingBy: 1) * 1e6) + 1)
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+            let n = read(client, &buffer, buffer.count)
+            if n <= 0 { break }
+            data.append(contentsOf: buffer[0..<n])
+        }
+        return data
     }
 
     public func stop() {
