@@ -58,6 +58,8 @@ struct CodexAdapter: TranscriptAdapter {
             try out.finish(callID: p.str("call_id"), ts: ts, error: failed, result: text, line: line)
         case ("event_msg", "token_count"):
             let info = p.obj("info"), last = info.obj("last_token_usage"), total = info.obj("total_token_usage").int("total_tokens")
+            // Another computer may use another account.
+            if out.file.machine.isEmpty { for l in PlanLimit.codex(p.obj("rate_limits"), ts: ts) { try l.save(out.db) } }
             if info.int("model_context_window") > 0 { s.contextWindow = info.int("model_context_window") }
             guard total > 0, !last.isEmpty else { return }
             s.contextTokens = last.int("total_tokens")

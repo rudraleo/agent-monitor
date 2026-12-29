@@ -14,6 +14,8 @@ extension AlertKind {
         case .memory: "High memory"
         case .context: "Context nearly full"
         case .cost: "Daily cost"
+        case .budget: "Budgets"
+        case .planLimit: "Plan limits"
         }
     }
     var symbol: String {
@@ -27,6 +29,8 @@ extension AlertKind {
         case .memory: "memorychip"
         case .context: "square.stack.3d.up"
         case .cost: "dollarsign.circle"
+        case .budget: "chart.pie"
+        case .planLimit: "gauge.with.dots.needle.50percent"
         }
     }
     var tint: Color {
@@ -37,20 +41,23 @@ extension AlertKind {
         case .cpu: Palette.cpu
         case .memory: Palette.memory
         case .context: Palette.context
-        case .cost: Palette.cost
+        case .cost, .budget: Palette.cost
+        case .planLimit: Palette.magenta
         }
     }
     var explanation: String {
         switch self {
-        case .needsYou: "Claude Code is waiting for a permission or an answer."
+        case .needsYou: "An agent is waiting for a permission or an answer. Turn this on for each agent in Settings > Connect."
         case .waiting: "It has been your turn in an open session for this long."
         case .tokens: "One session has used this many tokens, cached ones included."
-        case .stuck: "A Claude Code session is marked as working, but nothing has happened for this long and nothing it started is using the CPU."
+        case .stuck: "A session that reports its status is marked as working, but nothing has happened for this long and nothing it started is using the CPU."
         case .failures: "This many tool calls or API requests fail in one session within 10 minutes."
         case .cpu: "An agent and everything it started stay above this for 5 minutes. 100% is one core."
         case .memory: "An agent and everything it started stay above this for a minute."
         case .context: "How far a session is toward the point where it compacts."
         case .cost: "API charges today, estimated at list prices. Usage covered by a plan is left out unless you include it."
+        case .budget: "A budget is used up, or the pace of the last 7 days leads past it. Set budgets on the Usage page."
+        case .planLimit: "This much of a plan's allowance is used, as the agent reports it."
         }
     }
 }
@@ -85,7 +92,8 @@ struct AlertsView: View {
                             }
                             Spacer()
                             switch k {
-                            case .needsYou: EmptyView()
+                            case .needsYou, .budget: EmptyView()
+                            case .planLimit: limit(k, $model.alertSettings.planPercent, unit: "%", step: 5, in: 10...100)
                             case .waiting: limit(k, $model.alertSettings.waitingMinutes, unit: "min", step: 5, in: 1...1440)
                             case .tokens: limit(k, $model.alertSettings.tokenMillions, unit: "M", step: 10, in: 1...100_000)
                             case .stuck: limit(k, $model.alertSettings.stuckMinutes, unit: "min", step: 5, in: 2...240)

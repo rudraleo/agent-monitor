@@ -16,7 +16,7 @@ struct SessionsView: View {
 
     private func matches(_ s: SessionRow) -> Bool {
         (client == nil || s.client == client)
-            && (search.isEmpty || [s.title, s.cwd, s.model, s.nativeID].contains { $0.localizedCaseInsensitiveContains(search) })
+            && (search.isEmpty || [s.title, s.cwd, s.branch, s.model, s.nativeID].contains { $0.localizedCaseInsensitiveContains(search) })
     }
 
     @ViewBuilder var body: some View {
@@ -36,7 +36,7 @@ struct SessionsView: View {
     }
 
     private var searchField: some View {
-        TextField("Search title, folder, model or id", text: $search).textFieldStyle(.roundedBorder)
+        TextField("Search title, folder, branch, model or id", text: $search).textFieldStyle(.roundedBorder)
     }
     private var agentPicker: some View {
         Picker("Agent", selection: $client) {
@@ -68,6 +68,7 @@ struct SessionsView: View {
                     Picker("Scope", selection: $scope) { ForEach(Scope.allCases, id: \.self) { Text($0.rawValue) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                     Spacer()
+                    ExportButton(report: "sessions") { ["since": Date.distantPast, "limit": 100_000] }
                     agentPicker
                 }
                 List(shown, selection: $nav.session) { s in
@@ -101,6 +102,7 @@ struct SessionsView: View {
 struct SessionDetail: View {
     enum Tab: String, CaseIterable { case overview = "Overview", conversation = "Conversation", tools = "Tools", context = "Context", agents = "Subagents" }
     let session: SessionRow
+    @Environment(Navigation.self) private var nav
     @AppStorage("sessionTab") private var tab: Tab = .overview
 
     var body: some View {
@@ -109,6 +111,10 @@ struct SessionDetail: View {
                 Text(session.title).font(.title3.weight(.semibold)).lineLimit(1).textSelection(.enabled)
                 Spacer()
                 ResumeButton(session: session)
+                if session.pid != nil, session.machine.isEmpty {
+                    Button("Go to It", systemImage: "arrow.up.forward.app") { Task { await Jump.go(to: session, nav: nav) } }.controlSize(.small)
+                    if let pid = session.pid { StopButton(root: pid, name: session.title).controlSize(.small) }
+                }
                 StatusPill(session: session)
             }
             Picker("Section", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) } }

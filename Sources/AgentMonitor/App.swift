@@ -23,6 +23,10 @@ struct AgentMonitorApp: App {
                         if id.isEmpty { nav.page = .alerts } else { nav.open(session: id) }
                         nav.showMain()
                     }
+                    model.alerts.onGo = { id in
+                        guard let s = model.sessions.first(where: { $0.id == id }) else { model.alerts.onOpen?(id); return }
+                        Task { await Jump.go(to: s, nav: nav) }
+                    }
                     await model.run()
                 }
                 .task { await Snapshot.runIfAsked(nav: nav, model: model, extensions: extensions) }

@@ -68,6 +68,7 @@ struct HookNotice: View {
 struct HooksSection: View {
     @Environment(AppModel.self) private var model
     @State private var problems: [AgentClient: String] = [:]
+    @State private var limitsProblem: String?
     var body: some View {
         Section {
             ForEach(HookSetup.clients) { c in
@@ -76,6 +77,12 @@ struct HooksSection: View {
                     if let p = problems[c] { Text(p).foregroundStyle(Palette.critical) } else if let n = note(c) { Text(n) }
                 }
                 .disabled(!model.agentsPresent.contains(c))
+            }
+            if model.agentsPresent.contains(.claudeCode) {
+                Toggle(isOn: Binding(get: { model.readsLimits }, set: { on in Task { limitsProblem = await model.setReadsLimits(on) } })) {
+                    Text("Claude plan limits")
+                    if let p = limitsProblem { Text(p).foregroundStyle(Palette.critical) } else { Text("Reads them through Claude Code's status line. What yours shows stays the same.") }
+                }
             }
         } header: { Text("Know when agents need you") } footer: {
             Text("Adds a hook to each agent's own settings, after making a backup. It tells this app when the agent waits for an answer. It can't answer for you. Sessions that are already open may need a restart.")

@@ -28,6 +28,7 @@ import SwiftUI
         }
         await charts(dir)
         if ProcessInfo.processInfo.environment["AGENTMON_ONLY"] == "charts" { return NSApp.terminate(nil) }
+        await model.showExampleBudgets()
         for page in Page.allCases where page != .sessions {
             nav.page = page
             await save(dir, page.rawValue)

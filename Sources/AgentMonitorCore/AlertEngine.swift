@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AlertKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case needsYou, waiting, stuck, failures, cpu, memory, context, tokens, cost
+    case needsYou, waiting, stuck, failures, cpu, memory, context, tokens, cost, budget, planLimit
     public var id: String { rawValue }
     /// Off until someone turns them on.
     static let optional: Set<AlertKind> = [.waiting, .tokens]
@@ -11,11 +11,11 @@ public enum AlertKind: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .cpu: 300
         case .memory, .stuck: 60
-        case .needsYou, .waiting, .failures, .context, .tokens, .cost: 0
+        case .needsYou, .waiting, .failures, .context, .tokens, .cost, .budget, .planLimit: 0
         }
     }
     /// The soonest the same subject can raise the same alert again.
-    var cooldown: TimeInterval { self == .tokens ? .infinity : self == .cost ? 86400 : 3600 }
+    var cooldown: TimeInterval { [.tokens, .budget, .planLimit].contains(self) ? .infinity : self == .cost ? 86400 : 3600 }
 }
 
 public struct AlertSettings: Codable, Equatable, Sendable {
@@ -37,6 +37,9 @@ public struct AlertSettings: Codable, Equatable, Sendable {
     public var waitingMinutes = 30.0
     /// Millions of tokens in one session, cached ones included.
     public var tokenMillions = 100.0
+    public var budgets: [Budget] = []
+    /// Percent of a plan's allowance.
+    public var planPercent = 90.0
     public static let failureWindow: TimeInterval = 600
     /// The kinds that existed when this was saved, so a new kind starts switched on.
     private var known: Set<AlertKind>? = Set(AlertKind.allCases)
@@ -58,6 +61,8 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         failureCount = try c.decodeIfPresent(Double.self, forKey: .failureCount) ?? failureCount
         waitingMinutes = try c.decodeIfPresent(Double.self, forKey: .waitingMinutes) ?? waitingMinutes
         tokenMillions = try c.decodeIfPresent(Double.self, forKey: .tokenMillions) ?? tokenMillions
+        budgets = try c.decodeIfPresent([Budget].self, forKey: .budgets) ?? []
+        planPercent = try c.decodeIfPresent(Double.self, forKey: .planPercent) ?? planPercent
     }
 
     func limit(_ k: AlertKind) -> Double {
@@ -70,6 +75,8 @@ public struct AlertSettings: Codable, Equatable, Sendable {
         case .failures: failureCount
         case .waiting: waitingMinutes
         case .tokens: tokenMillions
+        case .budget: 100
+        case .planLimit: planPercent
         case .needsYou: .infinity
         }
     }
@@ -82,6 +89,8 @@ public struct AlertReading: Sendable {
     public var name: String
     public var session: String?
     public var value: Double
+    /// The alert's words, for kinds that need more than a value.
+    var text: (title: String, body: String)?
 }
 
 public struct FiredAlert: Identifiable, Sendable, Hashable {
@@ -150,11 +159,21 @@ public struct AlertEngine: Sendable {
         case .waiting: "\(name) is waiting for you"
         case .tokens: "\(name) has used a lot of tokens"
         case .cost: "Daily cost limit reached"
+        case .budget: "Budget reached"
+        case .planLimit: "Plan limit close"
         }
     }
 
     /// An invented alert that shows what one of this kind looks like.
     public static func example(_ k: AlertKind, settings s: AlertSettings) -> FiredAlert {
+        if k == .budget {
+            var b = Budget()
+            b.amount = 200
+            return describe(reading(BudgetState(budget: b, spent: 204, projected: 260, period: b.interval(.now)))!, settings: s, now: .now)
+        }
+        if k == .planLimit {
+            return describe(reading(PlanLimit(client: .claudeCode, minutes: 300, used: max(s.planPercent, 1), resets: .now + 3600, at: .now)), settings: s, now: .now)
+        }
         let r = AlertReading(kind: k, key: "example", name: "Fix the login page", session: k == .cost ? nil : "claudeCode:example", value: k == .needsYou ? 0 : s.limit(k))
         return describe(r, settings: s, now: .now)
     }
@@ -172,9 +191,32 @@ public struct AlertEngine: Sendable {
         case .failures: (headline(.failures, r.name), "\(n(r.value)) calls failed in the last \(n(AlertSettings.failureWindow / 60)) minutes.")
         case .waiting: (headline(.waiting, r.name), "It has been your turn for \(n(r.value.rounded(.down))) minutes.")
         case .tokens: (headline(.tokens, r.name), "\(n(r.value, 1)) million tokens, over your limit of \(n(s.tokenMillions, 1)) million for one session.")
+        case .budget, .planLimit: r.text ?? (headline(r.kind, r.name), "")
         case .needsYou: (r.name, "")
         }
         return FiredAlert(ts: now, kind: r.kind, key: r.key, session: r.session, title: title, body: body)
+    }
+
+    /// Once when a budget is used up, and once before that when the pace leads past it.
+    static func reading(_ b: BudgetState) -> AlertReading? {
+        func money(_ v: Double) -> String { v.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")).precision(.fractionLength(0...2))) }
+        // Early in a period, one busy day would look like a trend.
+        let far = Date.now.timeIntervalSince(b.period.start) > b.period.duration * 0.2 || b.fraction > 0.5
+        guard b.isOver || (b.willGoOver && far) else { return nil }
+        let name = b.budget.name == "Everything" ? "Your \(b.budget.period.label.lowercased()) budget" : "\(b.budget.period.label) budget for \(b.budget.name)"
+        var r = AlertReading(
+            kind: .budget, key: "\(b.id)-\(Int(b.period.start.timeIntervalSince1970))-\(b.budget.amount)-\(b.isOver ? "over" : "pace")", name: name, session: nil, value: 100)
+        r.text = b.isOver
+            ? ("\(name) is used up", "\(money(b.spent)) of \(money(b.budget.amount)) \(b.budget.period.noun), estimated at list prices.")
+            : ("\(name) may run out", "\(money(b.spent)) of \(money(b.budget.amount)) so far. At the pace of the last 7 days it comes to \(money(b.projected)).")
+        return r
+    }
+
+    static func reading(_ l: PlanLimit) -> AlertReading {
+        var r = AlertReading(kind: .planLimit, key: "\(l.id)-\(Int(l.resets.timeIntervalSince1970 / 600))", name: l.client.name, session: nil, value: l.used)
+        let when = l.resets.formatted(date: Calendar.current.isDateInToday(l.resets) ? .omitted : .abbreviated, time: .shortened)
+        r.text = ("\(l.client.name) has used \(Int(l.used.rounded(.down)))% of its plan limit", "The \(l.window) limit resets \(Calendar.current.isDateInToday(l.resets) ? "at" : "on") \(when).")
+        return r
     }
 
     /// Turns the current state into readings. CPU and memory are summed over an agent
@@ -183,7 +225,7 @@ public struct AlertEngine: Sendable {
     /// `historyIsCurrent` holds back the stuck alert.
     public static func readings(
         sessions: [SessionRow], processes: [AgentProcess], costToday: BillingSplit, settings: AlertSettings,
-        failures: [String: Int] = [:], historyIsCurrent: Bool = true, now: Date = Date()
+        failures: [String: Int] = [:], budgets: [BudgetState] = [], limits: [PlanLimit] = [], historyIsCurrent: Bool = true, now: Date = Date()
     ) -> [AlertReading] {
         let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [AlertReading] = []
@@ -215,6 +257,7 @@ public struct AlertEngine: Sendable {
             guard children < 10 else { continue }
             out.append(AlertReading(kind: .stuck, key: s.id, name: s.title, session: s.id, value: now.timeIntervalSince(s.lastActivity) / 60))
         }
+        out += budgets.compactMap(reading) + limits.filter { $0.resets > now }.map(reading)
         // A new day or a changed limit is a new subject, so it can alert again.
         let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
         out.append(AlertReading(

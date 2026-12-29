@@ -290,9 +290,11 @@ struct UsageView: View {
                 Picker("Measure", selection: $metric) { ForEach(Store.UsageMetric.allCases, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
                 Spacer()
+                ExportButton(report: "usage") { ["since": range.since, "by": group == .client ? "agent" : group.rawValue.lowercased()] }
                 RangePicker(range: $range)
             }
             BillingPanel(split: split)
+            HStack(alignment: .top, spacing: 14) { BudgetsPanel(); LimitsPanel() }
             UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric)
             HStack {
                 Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
@@ -365,6 +367,9 @@ struct ProcessesView: View {
             TableColumn("Power") { Text(Format.watts($0.watts)).monospacedDigit() }.width(80)
             TableColumn("Threads") { Text("\($0.threads)").monospacedDigit() }.width(70)
             TableColumn("Process id") { Text($0.pid).monospacedDigit().foregroundStyle(.secondary) }.width(80)
+            TableColumn("") { n in
+                if n.children != nil, let pid = Int32(n.pid) { StopButton(root: pid, name: n.name).labelStyle(.iconOnly).buttonStyle(.borderless) }
+            }.width(30)
         }
         .scrollContentBackground(.hidden)
         .padding(12)
