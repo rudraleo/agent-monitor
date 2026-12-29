@@ -14,6 +14,9 @@ public final class Store: @unchecked Sendable {
             .appendingPathComponent("AgentMonitor/history.sqlite")
     }
 
+    /// Keeps the files that reading needs, while no other program does.
+    private var sideFiles: DatabaseQueue?
+
     public init(url: URL = Store.defaultURL) throws {
         // Conversation previews live here, so keep the folder private to this user.
         try FileManager.default.createDirectory(
@@ -45,7 +48,22 @@ public final class Store: @unchecked Sendable {
         var config = Configuration()
         config.readonly = true
         config.busyMode = .timeout(5)
-        pool = try DatabasePool(path: url.path, configuration: config)
+        func open() throws -> DatabasePool {
+            let p = try DatabasePool(path: url.path, configuration: config)
+            _ = try p.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sqlite_master") }
+            return p
+        }
+        do { pool = try open() } catch let e as DatabaseError where e.resultCode == .SQLITE_CANTOPEN {
+            // SQLite removes the two files beside the history when the last program closes it, and reading alone
+            // can't make them again. This connection does, and changes nothing in the history.
+            var other = Configuration()
+            other.busyMode = .timeout(5)
+            other.prepareDatabase { try $0.execute(sql: "PRAGMA query_only = 1") }
+            let q = try DatabaseQueue(path: url.path, configuration: other)
+            _ = try q.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sqlite_master") }
+            sideFiles = q
+            pool = try open()
+        }
         guard try pool.read(Self.migrator.hasCompletedMigrations) else { throw ToolError("The history is from another version. Open Agent Monitor once to update it.") }
         archive = try Archive(url: url.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"), readonly: true)
     }
