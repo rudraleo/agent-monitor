@@ -163,7 +163,7 @@ and can't answer for you. Prompts and replies that come with an event are not ke
 
 Waiting sessions come first in the menu bar panel, with what each one asks. Control-Option-Command-N shows them from any app; change or turn it off in
 Settings > General. **Go to It** brings the agent's window forward, and picks its tab in Terminal and iTerm once you allow that. In other
-apps, such as IntelliJ IDEA, Herdr and Claude, it brings the app forward but can't pick the tab. If a session has no window, such as one inside tmux, it says so.
+apps, such as IntelliJ IDEA, Herdr and Claude, it brings the app forward but can't pick the tab. The same goes for a session inside tmux. If no app can be found, it says so.
 
 "Stuck agent" needs a status the agent reports itself, so it covers Claude Code, and Grok CLI and Codex with their hooks on. It stays quiet while anything the
 agent started is using the CPU. "Repeated failures" counts tool calls and API requests that fail within 10 minutes.
