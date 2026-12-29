@@ -33,7 +33,7 @@ import WidgetKit
     @ObservationIgnored private var viewsAreBehind = false
 
     /// Whether any window or the menu bar panel can be seen. The menu bar icon itself doesn't count.
-    private var isWatched: Bool {
+    var isWatched: Bool {
         ProcessInfo.processInfo.environment["AGENTMON_SNAPSHOT"] != nil || ProcessInfo.processInfo.environment["AGENTMON_PAGE"] != nil
             || NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) && !$0.className.contains("StatusBar") }
     }
@@ -287,12 +287,36 @@ import WidgetKit
         do { try await offMainThrowing { try store.deleteFullText() } } catch {
             return "The saved copies could not be deleted: \(error.localizedDescription)"
         }
+        await unlockConversations(store)
+        return nil
+    }
+
+    /// Whether the saved copies are encrypted, and if so whether their key is missing.
+    private(set) var encryptsConversations = false
+    private(set) var conversationsAreLocked = false
+    private func unlockConversations(_ store: Store) async {
+        encryptsConversations = await offMain { store.conversationsAreEncrypted }
+        guard encryptsConversations, !Self.isTestRun else { return }
+        do {
+            let open = try await offMainThrowing { try Vault.key().map { try store.unlockConversations($0) } ?? false }
+            conversationsAreLocked = !open
+        } catch {
+            conversationsAreLocked = true
+            self.error = error.localizedDescription
+        }
+    }
+    /// Returns what went wrong, if anything. The key stays in the Keychain when this is turned off.
+    func setEncryptsConversations(_ on: Bool) async -> String? {
+        guard let store, !Self.isTestRun else { return "This is a test run, which leaves the Keychain alone." }
+        do { try await offMainThrowing { try store.encryptConversations(on ? Vault.makeKey() : nil) } } catch { return error.localizedDescription }
+        await unlockConversations(store)
         return nil
     }
 
     func run() async {
         guard !started, let store else { return }
         started = true
+        await unlockConversations(store)
         account = await offMain { ClaudeAccount.current() }
         let planSince = account?.assumedFrom
         base = await offMain { (try? store.sessions(planSince: planSince)) ?? [] }

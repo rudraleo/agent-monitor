@@ -46,6 +46,11 @@ import Testing
 
         let g = try #require(GitWork(folder: dir.path, since: Date(timeIntervalSince1970: 1_766_250_000)))
         #expect(g.files().map { ($0 as NSString).lastPathComponent } == ["a.txt", "new.txt"])
+        // The same file reached through a link is not listed again.
+        let link = NSTemporaryDirectory() + "am-link-\(UUID().uuidString)"
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: g.root)
+        defer { try? FileManager.default.removeItem(atPath: link) }
+        #expect(g.files(besides: [link + "/a.txt"]).map { ($0 as NSString).lastPathComponent } == ["new.txt"])
         #expect(g.diff(dir.path + "/a.txt")?.hasSuffix("\n one\n-two\n+2\n") == true)
         #expect(g.diff(dir.path + "/new.txt")?.hasSuffix("+hello\n") == true)
         #expect(g.diff(dir.path + "/same.txt") == nil && g.diff("/etc/hosts") == nil)

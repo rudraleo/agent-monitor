@@ -280,7 +280,7 @@ struct SessionOverview: View {
                 tools = await model.query { try $0.toolStats(since: .distantPast, session: id) } ?? []
                 context = await model.query { try $0.context(session: id) } ?? nil
                 tasks = await model.query { try $0.tasks(session: id) } ?? []
-                git = await lookAtGit()
+                if model.isWatched { git = await lookAtGit() }
                 samples = await model.query { try $0.samples(key: id, since: .now.addingTimeInterval(-3600)) } ?? []
                 try? await Task.sleep(for: .seconds(10))
             }

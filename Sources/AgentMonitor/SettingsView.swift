@@ -18,6 +18,7 @@ struct GeneralPage: View {
     @Environment(AppModel.self) private var model
     @State private var bytes: Int64 = 0
     @State private var confirming = false
+    @State private var changing = false
     @State private var error: String?
 
     var body: some View {
@@ -30,9 +31,20 @@ struct GeneralPage: View {
                     Text("Keep full conversations")
                     Text("Saves long prompts, replies and tool results in full, so you can still read them after an agent deletes its own files. Search covers them too. They can include anything an agent read, such as passwords in a file. They stay on this Mac.")
                 }
+                Toggle(isOn: Binding(get: { model.encryptsConversations }, set: { on in
+                    changing = true
+                    Task { error = await model.setEncryptsConversations(on); changing = false }
+                })) {
+                    Text("Encrypt the full copies")
+                    Text("The key stays in this Mac's Keychain, so a copy or backup of the file can't be read without it. Searching full text gets slower, and agentmon and agents only see shortened text. Previews of up to 1,500 characters and the agents' own files are not encrypted.")
+                }
+                .disabled(changing || model.conversationsAreLocked)
+                if model.conversationsAreLocked {
+                    Text("The full copies are locked: their key could not be read from the Keychain. Open the app again to retry, or delete the copies to start over.").foregroundStyle(Palette.warning)
+                }
                 LabeledContent("Space used") {
                     HStack {
-                        if model.isSavingConversations { ProgressView().controlSize(.small) }
+                        if model.isSavingConversations || changing { ProgressView().controlSize(.small) }
                         Text(bytes, format: .byteCount(style: .file)).monospacedDigit()
                         Button("Delete Saved Copies…") { confirming = true }
                     }

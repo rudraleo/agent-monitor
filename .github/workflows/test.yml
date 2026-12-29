@@ -12,3 +12,26 @@ jobs:
       - uses: actions/checkout@v6
       - run: swift test
       - run: swift build --product AgentMonitor
+      - run: Scripts/smoke.sh .build/debug/agentmon
+      - name: Build the Intel command line
+        run: swift build -c release --arch x86_64 --scratch-path .build/intel --product agentmon && cp "$(swift build -c release --arch x86_64 --scratch-path .build/intel --show-bin-path)/agentmon" agentmon-intel
+      - uses: actions/upload-artifact@v6
+        with:
+          name: agentmon-intel
+          path: agentmon-intel
+          retention-days: 1
+  # The Intel runner has no Xcode 27, so it runs what the other one built.
+  intel:
+    needs: test
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: agentmon-intel
+      - run: chmod +x agentmon-intel && Scripts/smoke.sh ./agentmon-intel
+  screens:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v6
+      - run: DEVELOPER_DIR="$(xcode-select -p)" Scripts/ui-test.sh "$RUNNER_TEMP/screens"
