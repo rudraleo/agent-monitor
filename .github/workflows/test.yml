@@ -10,8 +10,9 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # GitHub has many of these machines and few with Xcode 27, where a job can wait in vain.
   test:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -25,7 +26,7 @@ jobs:
           name: agentmon-intel
           path: agentmon-intel
           retention-days: 1
-  # The Intel runner has no Xcode 27, so it runs what the other one built.
+  # Runs what the other one built.
   intel:
     needs: test
     runs-on: macos-26-intel
@@ -35,9 +36,8 @@ jobs:
         with:
           name: agentmon-intel
       - run: chmod +x agentmon-intel && Scripts/smoke.sh ./agentmon-intel
-  # After the other one, as GitHub seldom has two of these machines for us and gives up on a job after 15 minutes.
+  # Releases are built with Xcode 27, so the app is built and opened with that.
   screens:
-    needs: test
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
