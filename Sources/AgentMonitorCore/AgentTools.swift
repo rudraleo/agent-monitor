@@ -32,18 +32,32 @@ enum Program {
             try? input.fileHandleForWriting.write(contentsOf: stdin)
             try? input.fileHandleForWriting.close()
         }
-        let stop = DispatchWorkItem { p.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop)
-        // Both pipes are drained at once; a full one would block the program.
-        let box = Box(), group = DispatchGroup()
-        DispatchQueue.global().async(group: group) { box.data = err.fileHandleForReading.readDataToEndOfFile() }
-        let o = out.fileHandleForReading.readDataToEndOfFile()
-        group.wait()
+        // Both pipes are drained at once; a full one would block the program. This is done here and not on
+        // another queue, as that may get no thread while every one is taken by a call that waits like this.
+        let data = drain([out, err].map(\.fileHandleForReading.fileDescriptor), until: Date() + timeout) { p.terminate() }
         p.waitUntilExit()
-        stop.cancel()
-        return Result(status: p.terminationStatus, out: o, err: box.data)
+        return Result(status: p.terminationStatus, out: data[0], err: data[1])
     }
-    private final class Box: @unchecked Sendable { var data = Data() }
+
+    /// Reads all of them to their end. Calls `late` once if that takes too long, then reads on.
+    private static func drain(_ files: [Int32], until end: Date, late: () -> Void) -> [Data] {
+        var data = files.map { _ in Data() }, open = Set(files.indices), isLate = false
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        while !open.isEmpty {
+            // A negative descriptor is skipped.
+            var polled = files.indices.map { pollfd(fd: open.contains($0) ? files[$0] : -1, events: Int16(POLLIN), revents: 0) }
+            let left = end.timeIntervalSinceNow
+            if left <= 0, !isLate { isLate = true; late() }
+            let n = poll(&polled, nfds_t(polled.count), isLate ? -1 : Int32(min(left * 1000 + 1, 1e9)))
+            if n < 0, errno != EINTR { break }
+            guard n > 0 else { continue }
+            for i in polled.indices where polled[i].revents != 0 {
+                let got = read(files[i], &buffer, buffer.count)
+                if got > 0 { data[i].append(contentsOf: buffer[0..<got]) } else if got == 0 || errno != EINTR { open.remove(i) }
+            }
+        }
+        return data
+    }
 }
 
 /// Changes an agent's setup, through its own command wherever it has one.
