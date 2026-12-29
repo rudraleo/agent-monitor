@@ -60,6 +60,92 @@ private func cost(_ s: Store, _ model: String) throws -> Double? {
     }
 }
 
+@Suite struct ProjectTitleTests {
+    private func wake(_ text: String, from: String = "human") -> String {
+        "<wake reason=\"mention\">\n  <project id=\"c\" type=\"project\">\n    <message trigger=\"true\" from=\"\(from)\" id=\"m\">\(text)</message>\n  </project>\n</wake>\n"
+    }
+    private func line(_ text: String, _ n: Int) throws -> String {
+        let o: [String: Any] = ["type": "user", "timestamp": "2026-12-25T10:00:0\(n).000Z", "cwd": "/w/app", "message": ["content": text]]
+        return String(decoding: try JSONSerialization.data(withJSONObject: o), as: UTF8.self) + "\n"
+    }
+    private func title(_ s: Store) throws -> String? { try s.pool.read { try String.fetchOne($0, sql: "SELECT title FROM sessions") } }
+
+    @Test func onlyTheUsersWordsBecomeATitle() {
+        #expect(Parse.claudeTitle("Fix it\nplease") == "Fix it")
+        #expect(Parse.claudeTitle(wake("set up my mac")) == "set up my mac")
+        #expect(Parse.claudeTitle(wake("\n it isn&#39;t &lt;b&gt; &amp;lt;\nmore")) == "it isn't <b> &lt;")
+        #expect(Parse.claudeTitle(wake("from an agent", from: "agent")) == "")
+        #expect(Parse.claudeTitle(String(wake("cut off here").prefix(110))).hasPrefix("cut"))
+        #expect(Parse.claudeTitle("<relay from=\"coordinator\"><message from=\"human\">no</message></relay>") == "")
+        #expect(Parse.claudeTitle("<task-notification>done</task-notification>") == "")
+    }
+
+    @Test func aProjectSessionIsNamedAndARealTitleStillWins() throws {
+        let dir = try temporary("wake"), f = dir.path + "/p/x/s1.jsonl"
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(url: dir.appendingPathComponent("db/h.sqlite")), index = Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")])
+        let lines = try line("<relay from=\"coordinator\">x</relay>", 1) + line(wake("set up my mac"), 2) + line(wake("done"), 3)
+        try write(lines, f)
+        try index.update()
+        #expect(try title(store) == "set up my mac")
+        try write(lines + #"{"type":"custom-title","customTitle":"Mac setup"}"# + "\n", f)
+        try index.update()
+        #expect(try title(store) == "Mac setup")
+    }
+
+    @Test func aFinishedProjectSessionStandsByInsteadOfWaitingForYou() throws {
+        let dir = try temporary("standby"), now = Date()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(url: dir.appendingPathComponent("db/h.sqlite"))
+        try write(claudeLine(1) + line(wake("set up my mac"), 2), dir.path + "/p/x/project.jsonl")
+        try write(claudeLine(3) + line("<relay from=\"coordinator\">x</relay>", 4), dir.path + "/p/x/relayed.jsonl")
+        try write(claudeLine(5) + line("what does <wake reason> mean?", 6), dir.path + "/p/x/own.jsonl")
+        try Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
+        let ids = ["project", "relayed", "own"]
+        let running = ids.enumerated().map { i, _ in
+            AgentProcess(
+                pid: Int32(i + 1), ppid: 0, root: Int32(i + 1), name: "claude", role: "Agent", client: .claudeCode, cwd: "/w/app",
+                started: now, cpu: 0, memory: 0, watts: 0, threads: 1, session: nil)
+        }
+        func statuses(_ reported: String) throws -> [String: SessionStatus] {
+            let r = ids.enumerated().map { Live.Registered(pid: Int32($0 + 1), sessionID: $1, status: reported, started: now.timeIntervalSince1970) }
+            let rows = Live.join(sessions: try store.sessions(), processes: running, registry: r, now: now).sessions
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.nativeID, $0.status) })
+        }
+        #expect(try statuses("idle") == ["project": .standby, "relayed": .standby, "own": .idle])
+        #expect(try statuses("busy") == ["project": .working, "relayed": .working, "own": .working])
+        let plan = try store.pool.read {
+            try Row.fetchAll($0, sql: "EXPLAIN QUERY PLAN SELECT 1 FROM events p WHERE p.session = 's' AND p.agent = '' AND p.kind = 'prompt' AND substr(p.preview, 1, 6) IN ('<wake ', '<relay')")
+        }
+        #expect("\(plan)".contains("events_project"))
+    }
+
+    @Test func untitledSessionsInTheHistoryAreNamedOnceAndStayNamed() throws {
+        let dir = try temporary("rename"), f = dir.path + "/p/x/s1.jsonl", url = dir.appendingPathComponent("db/h.sqlite")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = try line(wake("set up my mac"), 1)
+        try write(first, f)
+        do {
+            let s = try Store(url: url)
+            try Indexer(store: s, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
+            // As an earlier version left it.
+            try s.pool.write { db in
+                let data = try #require(try Data.fetchOne(db, sql: "SELECT state FROM files"))
+                var state = try JSONDecoder().decode(FileState.self, from: data)
+                state.title = ""
+                try db.execute(sql: "UPDATE files SET state = ?", arguments: [try JSONEncoder().encode(state)])
+                try db.execute(sql: "UPDATE sessions SET title = 'Untitled session'")
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v7'")
+            }
+        }
+        let s = try Store(url: url)
+        #expect(try title(s) == "set up my mac")
+        try write(first + line(wake("done"), 2), f)
+        try Indexer(store: s, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
+        #expect(try title(s) == "set up my mac")
+    }
+}
+
 @Suite struct ReportTests {
     private func history(_ dir: URL) throws -> URL {
         try write(claudeLine(1) + #"{"type":"custom-title","customTitle":"secret title"}"# + "\n", dir.path + "/p/x/s1.jsonl")

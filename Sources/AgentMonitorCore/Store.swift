@@ -39,6 +39,11 @@ public final class Store: @unchecked Sendable {
         archive = try Archive(url: url.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"), readonly: true)
     }
 
+    /// Prompts that a Claude project's coordinator passed on. The index `events_project` holds only these.
+    private static func fromProject(_ table: String = "") -> String {
+        "\(table)kind = 'prompt' AND substr(\(table)preview, 1, 6) IN ('<wake ', '<relay')"
+    }
+
     private static var migrator: DatabaseMigrator {
         var m = DatabaseMigrator()
         m.registerMigration("v1") { db in
@@ -129,6 +134,31 @@ public final class Store: @unchecked Sendable {
                     CREATE INDEX events_tool ON events(tool, ts, copied, status, duration_ms, session) WHERE kind = 'tool';
                     CREATE INDEX events_calls ON events(session, status, copied) WHERE kind = 'tool';
                     """)
+        }
+        m.registerMigration("v7") { db in
+            // Sessions started from a Claude project had no title. Their prompts are saved, so nothing needs reading again.
+            let prompts = try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT e.session, e.path, e.preview FROM events e JOIN sessions s ON s.id = e.session
+                    WHERE s.client = 'claudeCode' AND s.title = 'Untitled session'
+                      AND e.kind = 'prompt' AND e.agent = '' AND e.preview LIKE '<wake %' ORDER BY e.ts, e.id
+                    """)
+            var done: Set<String> = []
+            for p in prompts {
+                let session: String = p["session"], path: String = p["path"], title = Parse.claudeTitle(p["preview"])
+                guard !title.isEmpty, done.insert(session).inserted else { continue }
+                try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [Writer.clip(title, 200), session])
+                // The next read of the file saves the title from here.
+                guard let data = try Data.fetchOne(db, sql: "SELECT state FROM files WHERE path = ?", arguments: [path]),
+                    var state = try? JSONDecoder().decode(FileState.self, from: data), state.title.isEmpty
+                else { continue }
+                state.title = title
+                try db.execute(sql: "UPDATE files SET state = ? WHERE path = ?", arguments: [try JSONEncoder().encode(state), path])
+            }
+        }
+        m.registerMigration("v8") { db in
+            try db.execute(sql: "CREATE INDEX events_project ON events(session, agent) WHERE \(fromProject())")
         }
         return m
     }
@@ -254,7 +284,8 @@ public final class Store: @unchecked Sendable {
                 db,
                 sql: """
                     SELECT s.*, u.input, u.cached, u.output, u.cost, e.calls, e.errors, e.copied, a.n AS subagents, a.last AS agents_last,
-                      (SELECT b.kind FROM billing b WHERE b.session = s.id ORDER BY b.since DESC LIMIT 1) AS billing
+                      (SELECT b.kind FROM billing b WHERE b.session = s.id ORDER BY b.since DESC LIMIT 1) AS billing,
+                      EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.agent = '' AND \(Self.fromProject("p."))) AS in_project
                     FROM sessions s
                     LEFT JOIN (SELECT session, SUM(input) input, SUM(cache_write + cache_read) cached,
                                SUM(output) output, SUM(cost) cost FROM usage GROUP BY session) u
@@ -287,7 +318,8 @@ public final class Store: @unchecked Sendable {
             compactions: r["compactions"], tokensIn: r["input"] ?? 0, tokensCached: r["cached"] ?? 0,
             tokensOut: r["output"] ?? 0, cost: r["cost"], toolCalls: r["calls"] ?? 0,
             toolErrors: r["errors"] ?? 0, subagents: r["subagents"] ?? 0, copiedCalls: r["copied"] ?? 0,
-            billing: (r["billing"] as String?).flatMap(Billing.init(rawValue:)) ?? .unknown, machine: r["machine"])
+            billing: (r["billing"] as String?).flatMap(Billing.init(rawValue:)) ?? .unknown, machine: r["machine"],
+            inProject: r["in_project"] ?? false)
     }
 
     public func context(session: String) throws -> ContextBreakdown? {

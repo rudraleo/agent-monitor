@@ -173,6 +173,23 @@ enum Parse {
         return input.values.compactMap { $0 as? String }.first { !$0.isEmpty }.map(oneLine) ?? ""
     }
 
+    /// A title from a Claude Code prompt, or nothing if the user did not write it.
+    /// Sessions started from a project get the user's words wrapped in `<wake>` and `<message>` tags.
+    static func claudeTitle(_ prompt: String) -> String {
+        guard prompt.hasPrefix("<") else { return oneLine(prompt) }
+        guard prompt.hasPrefix("<wake ") else { return "" }
+        // A stored preview can be cut off before the closing tag.
+        for m in prompt.matches(of: #/(?s)<message\s([^>]*)>(.*?)(?:</message>|$)/#) where m.1.contains("from=\"human\"") {
+            var text = String(m.2)
+            for (code, plain) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+                text = text.replacingOccurrences(of: code, with: plain)
+            }
+            let title = oneLine(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            if !title.isEmpty { return title }
+        }
+        return ""
+    }
+
     static func oneLine(_ s: String) -> String {
         s.prefix(400).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
     }

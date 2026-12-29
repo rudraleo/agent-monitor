@@ -137,7 +137,7 @@ struct ClaudeAdapter: TranscriptAdapter {
             // The summary is already part of the token count carried over by compaction.
             if !summary { s.ledger.add("Your prompts", text.utf8.count) }
             guard !summary, !o.bool("isMeta") else { return }
-            if s.title.isEmpty, !text.hasPrefix("<") { s.title = Parse.oneLine(text) }
+            if s.title.isEmpty { s.title = Parse.claudeTitle(text) }
             try out.event(.prompt, ts: ts, title: Parse.oneLine(text), preview: text, line: line)
         }
         if let text = content as? String { return try prompt(text) }

@@ -70,6 +70,7 @@ extension SessionStatus {
         case .needsYou: Palette.critical
         case .working: Palette.good
         case .idle: Palette.warning
+        case .standby: .secondary
         case .ended: .secondary
         }
     }

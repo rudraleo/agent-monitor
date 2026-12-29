@@ -132,7 +132,7 @@ import SwiftUI
         for (id, s) in now {
             let before = statuses[id]
             if s == .working, before != .working, before != .needsYou { Sounds.play(.started) }
-            if before == .working, s == .idle || s == .ended { lastFinished = .now; Sounds.play(.finished) }
+            if before == .working, s == .idle || s == .standby || s == .ended { lastFinished = .now; Sounds.play(.finished) }
         }
     }
     /// True once every agent file has been read to its end.
