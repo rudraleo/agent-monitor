@@ -12,9 +12,10 @@ concurrency:
 jobs:
   test:
     runs-on: xcode-27
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - run: swift test
+      - run: Scripts/ci-test.sh
       - run: swift build --product AgentMonitor
       - run: Scripts/smoke.sh .build/debug/agentmon
       - name: Build the Intel command line
