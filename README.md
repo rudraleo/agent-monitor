@@ -14,7 +14,8 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A native macOS app that shows what your AI coding agents are doing: their conversations, tool calls, context, tokens,
-cost, subagents, and the CPU, memory and power they use. It reads Claude Code, Codex, Grok CLI, Grok Build (formerly Cursor) and Antigravity.
+cost, subagents, and the CPU, memory and power they use. It reads Claude Code, Codex, Grok CLI, Grok Build (formerly Cursor),
+Antigravity, Gemini CLI, OpenCode, Copilot CLI, Cline and Aider.
 
 <img src="Screenshots/dashboard-dark.png" alt="The dashboard: working sessions, tokens, CPU, memory, power, each agent, where tokens go and cost by model">
 
@@ -97,6 +98,11 @@ type them, and the last may be unfinished. Its index is in the same file, can ab
 | Grok CLI | Yes | Estimated, or reported with its hook | Recorded by the agent |
 | Codex | Yes | Estimated, or reported with its hook | No built-in prices; add them in Settings > Prices |
 | Antigravity | Yes | Estimated | Estimated from Gemini list prices |
+| Gemini CLI | Yes | Estimated | Estimated from Gemini list prices |
+| OpenCode | Yes | Estimated | Recorded by the agent, else list prices |
+| Copilot CLI | Yes | Estimated | Recorded by the agent, in GitHub credits |
+| Cline | Yes | Not for the VS Code extension | Recorded by the agent, else list prices |
+| Aider | Yes | Estimated | Recorded by the agent |
 | Grok Build | Conversations and tool calls, without tokens or tool results | Estimated | No |
 | Claude Desktop, Grok Bot | Processes only | No | No |
 
@@ -179,7 +185,7 @@ Closing the window ends the conversation, which can be resumed.
 
 ## Other computers
 
-Settings > Computers copies Claude Code, Grok CLI, Codex, Antigravity and Grok Build conversations from another computer with `rsync` over SSH, every three minutes. Only conversation files
+Settings > Computers copies Claude Code, Grok CLI, Codex, Antigravity, Grok Build, Gemini CLI and Copilot CLI conversations from another computer with `rsync` over SSH, every three minutes. Only conversation files
 are copied, whole, into `~/Library/Application Support/AgentMonitor/machines`. It needs an SSH key that works without a password, and one earlier `ssh` connection.
 Status is estimated and there is no CPU, memory or "needs you" for them.
 

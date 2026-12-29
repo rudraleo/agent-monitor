@@ -21,6 +21,9 @@ struct SourceFile {
 struct Writer {
     let db: Database
     let file: SourceFile
+    /// Set for agents whose long text is kept while reading.
+    var long: LongText?
+    final class LongText { var bodies: [Int64: Archive.Body] = [:] }
 
     static func clip(_ s: String, _ max: Int = 1500) -> String {
         s.utf8.count <= max ? s : String(s.prefix(max)) + "…"
@@ -47,8 +50,9 @@ struct Writer {
                 """
         ).execute(arguments: [
             file.session, file.agent, ts, kind.rawValue, tool, callID, Self.clip(title, 300),
-            Self.clip(preview), status, durationMS, file.path, line.offset, line.length,
+            Self.clip(preview), status, durationMS, file.path, line.offset, long == nil ? line.length : 0,
         ])
+        if let long, let callID, preview.utf8.count > 1500 { try keep(long, callID) { $0.input = preview } }
     }
 
     func finish(
@@ -62,9 +66,18 @@ struct Writer {
                 WHERE session = ? AND call_id = ? AND status = 'running'
                 """
         ).execute(arguments: [
-            error ? "error" : "ok", Self.clip(result), decision, line.offset, line.length, ts,
+            error ? "error" : "ok", Self.clip(result), decision, line.offset, long == nil ? line.length : 0, ts,
             file.session, callID,
         ])
+        if let long, result.utf8.count > 1500 { try keep(long, callID) { $0.output = result } }
+    }
+
+    private func keep(_ long: LongText, _ callID: String, _ set: (inout Archive.Body) -> Void) throws {
+        guard let r = try Row.fetchOne(db, sql: "SELECT id, ts FROM events WHERE session = ? AND call_id = ?", arguments: [file.session, callID]) else { return }
+        var b = long.bodies[r["id"]] ?? Archive.Body(event: r["id"], ts: r["ts"])
+        b.ts = r["ts"]
+        set(&b)
+        long.bodies[b.event] = b
     }
 
     func usage(

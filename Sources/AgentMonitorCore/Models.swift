@@ -2,6 +2,7 @@ import Foundation
 
 public enum AgentClient: String, Codable, CaseIterable, Sendable, Identifiable {
     case claudeCode, claudeDesktop, grokCLI, grokDesktop, grokBot, antigravity, codex
+    case geminiCLI, openCode, copilotCLI, cline, aider
 
     public var id: String { rawValue }
     public var name: String {
@@ -13,6 +14,11 @@ public enum AgentClient: String, Codable, CaseIterable, Sendable, Identifiable {
         case .grokBot: "Grok Bot"
         case .antigravity: "Antigravity"
         case .codex: "Codex"
+        case .geminiCLI: "Gemini CLI"
+        case .openCode: "OpenCode"
+        case .copilotCLI: "Copilot CLI"
+        case .cline: "Cline"
+        case .aider: "Aider"
         }
     }
 }

@@ -147,7 +147,7 @@ struct EventCell: View {
         HStack {
             if !event.decision.isEmpty { Text("Permission: \(event.decision)") }
             if let server = ToolName.server(event.tool) { Text("MCP server: \(server)") }
-            if detail?.isComplete == false { Text("The agent has removed its original record, so this is a shortened copy.") }
+            if detail?.isComplete == false { Text("Only a shortened copy is left. The agent removed its record, or saved conversations were off.") }
             Spacer()
             if showsSession { Button("Open session") { nav.open(session: event.session) }.controlSize(.small) }
         }

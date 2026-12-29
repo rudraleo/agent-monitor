@@ -9,11 +9,20 @@ protocol TranscriptAdapter: Sendable {
     func parse(_ o: JSON, line: LineScanner.Line, state: inout FileState, out: Writer) throws
     /// Side files that sit next to the transcript, read once per update.
     func finish(_ file: SourceFile, state: inout FileState)
+    /// For formats that are not one record a line: a number that changes when the file's content does.
+    /// `records` then gives all of it, and what was stored before is replaced.
+    func revision(_ file: SourceFile) -> Int64?
+    func records(_ file: SourceFile) throws -> [JSON]
+    /// Whether long text is kept while reading, because it can't be read back from its place in the file.
+    var savesText: Bool { get }
 }
 
 extension TranscriptAdapter {
     func skips(_ line: LineScanner.Line) -> Bool { false }
     func finish(_ file: SourceFile, state: inout FileState) {}
+    func revision(_ file: SourceFile) -> Int64? { nil }
+    func records(_ file: SourceFile) throws -> [JSON] { [] }
+    var savesText: Bool { false }
 }
 
 let home = FileManager.default.homeDirectoryForCurrentUser.path

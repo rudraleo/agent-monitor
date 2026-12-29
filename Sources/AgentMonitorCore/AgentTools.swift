@@ -177,7 +177,7 @@ public struct AgentTools: Sendable {
             o["type"] = nil
             try JSONFile.set(home + "/.cursor/mcp.json", ["mcpServers", s.name], o)
         case .grokCLI, .antigravity: try run(c == .grokCLI ? .grok : .agy, Self.addArguments(s, to: c))
-        case .grokBot, .codex: throw ToolError("\(c.name) can't be set up from here.")
+        case .grokBot, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider: throw ToolError("\(c.name) can't be set up from here.")
         }
     }
 
@@ -206,7 +206,7 @@ public struct AgentTools: Sendable {
     }
 
     public static func canCopy(_ kind: ExtensionKind, to c: AgentClient) -> Bool {
-        kind == .mcp ? c != .grokBot && c != .codex : kind == .skill && skillFolder(c) != nil
+        kind == .mcp ? ExtensionInventory.clients.contains(c) : kind == .skill && skillFolder(c) != nil
     }
     static func skillFolder(_ c: AgentClient) -> String? {
         switch c {
@@ -214,7 +214,7 @@ public struct AgentTools: Sendable {
         case .grokCLI: "/.grok/skills"
         case .grokDesktop: "/.cursor/skills"
         case .antigravity: "/.gemini/config/skills"
-        case .claudeDesktop, .grokBot, .codex: nil
+        case .claudeDesktop, .grokBot, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider: nil
         }
     }
 

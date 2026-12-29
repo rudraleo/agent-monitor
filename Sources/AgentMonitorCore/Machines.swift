@@ -35,6 +35,8 @@ public struct Machines: Sendable {
         Source(from: ".gemini/", to: "antigravity", files: ["transcript_full.jsonl"], folders: [
             "/antigravity*/", "/antigravity*/brain/", "/antigravity*/brain/*/", "/antigravity*/brain/*/.system_generated/", "/antigravity*/brain/*/.system_generated/logs/",
         ]),
+        Source(from: ".gemini/tmp/", to: "gemini", files: ["session-*.json", "session-*.jsonl", ".project_root"], folders: ["/*/", "/*/chats/"]),
+        Source(from: ".copilot/session-state/", to: "copilot", files: ["events.jsonl"], folders: ["/*/"]),
         Source(from: ".cursor/projects/", to: "cursor", files: ["*.jsonl"], folders: ["/*/", "/*/agent-transcripts/", "/*/agent-transcripts/*/"]),
     ]
 
@@ -59,13 +61,14 @@ public struct Machines: Sendable {
             let last = why.split(separator: "\n").first { $0.hasPrefix("ssh:") || $0.contains("rsync") }.map(String.init) ?? "error \(r.status)"
             throw ToolError("Copying from \(m.host) failed: \(last)")
         }
-        if !copied { throw ToolError("No history from Claude Code, Grok, Codex or Antigravity was found on \(m.host).") }
+        if !copied { throw ToolError("No agent history was found on \(m.host).") }
     }
 
     func adapters(_ all: [Machine]) -> [any TranscriptAdapter] {
         all.flatMap { m -> [any TranscriptAdapter] in
             let d = folder(m)
-            return [ClaudeAdapter(root: d + "/claude"), GrokAdapter(root: d + "/grok"), CodexAdapter(root: d + "/codex"), AntigravityAdapter(root: d + "/antigravity"), CursorAdapter(root: d + "/cursor")]
+            return [ClaudeAdapter(root: d + "/claude"), GrokAdapter(root: d + "/grok"), CodexAdapter(root: d + "/codex"), AntigravityAdapter(root: d + "/antigravity"), CursorAdapter(root: d + "/cursor"),
+                    GeminiAdapter(root: d + "/gemini"), CopilotAdapter(root: d + "/copilot")]
         }
     }
 }

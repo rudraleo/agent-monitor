@@ -137,7 +137,7 @@ struct AgentExtensionsView: View {
         case .claudeDesktop: "Extensions and connectors are managed in Claude, under Settings. MCP servers here need Claude restarted."
         case .grokDesktop: "Formerly Cursor, and still kept in the .cursor folder. Turn plugins on or off in Grok Build, under Customize."
         case .grokCLI: "Also loads skills and servers set up for Claude and Grok Build."
-        case .antigravity, .codex: "Changes apply to sessions you start from now on."
+        case .antigravity, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider: "Changes apply to sessions you start from now on."
         case .grokBot: ""
         }
     }
