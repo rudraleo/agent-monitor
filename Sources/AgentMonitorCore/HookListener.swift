@@ -138,6 +138,12 @@ public final class HookListener: @unchecked Sendable {
         source.resume()
     }
 
+    /// Whether the message, which may begin with the agent's name on a line of its own, is all there.
+    private static func isWhole(_ data: Data) -> Bool {
+        guard data.last(where: { ![9, 10, 13, 32].contains($0) }) == UInt8(ascii: "}"), let start = data.firstIndex(of: UInt8(ascii: "{")) else { return false }
+        return (try? JSONSerialization.jsonObject(with: data[start...])) != nil
+    }
+
     private static func message(_ client: Int32, until end: Date) -> Data {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 16384)
@@ -149,6 +155,8 @@ public final class HookListener: @unchecked Sendable {
             let n = read(client, &buffer, buffer.count)
             if n <= 0 { break }
             data.append(contentsOf: buffer[0..<n])
+            // Not every sender says that it is done, and the agent may be waiting for it.
+            if isWhole(data) { break }
         }
         return data
     }

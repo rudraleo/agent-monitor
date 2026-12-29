@@ -69,6 +69,35 @@ import Testing
         #expect(quickest < 1.5)
     }
 
+    /// On macOS 26, nc doesn't say when it has sent everything, and the agent waits until it is let go.
+    @Test(.timeLimit(.minutes(1))) func aSenderThatStaysOnTheLineIsLetGoAtOnce() async throws {
+        let path = "/tmp/am-\(UUID().uuidString.prefix(8)).sock"
+        let (events, sink) = AsyncStream.makeStream(of: HookEvent.self)
+        let l = try HookListener(path: path) { sink.yield($0) }
+        defer { l.stop() }
+        var it = events.makeAsyncIterator(), quickest = Double.infinity
+        for _ in 0..<10 where quickest >= 1.5 {
+            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            defer { close(fd) }
+            var address = sockaddr_un()
+            address.sun_family = sa_family_t(AF_UNIX)
+            withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+            let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+            try #require(connected == 0)
+            // In two parts, the first of which ends like a whole message.
+            let started = Date()
+            for part in [#"{"hook_event_name":"Notification","notification_type":"permission_prompt","tool_input":{"a":1}"#, #","session_id":"x"}"# + "\n"] {
+                _ = part.withCString { write(fd, $0, strlen($0)) }
+                usleep(50_000)
+            }
+            var byte: UInt8 = 0
+            #expect(read(fd, &byte, 1) <= 0)
+            quickest = min(quickest, Date().timeIntervalSince(started))
+            #expect(session(await it.next()) == "asks claudeCode:x")
+        }
+        #expect(quickest < 1.5)
+    }
+
     @Test(.timeLimit(.minutes(1))) func aMessageReadLateIsNotLost() async throws {
         let home = URL(fileURLWithPath: "/tmp/am-\(UUID().uuidString.prefix(8))"), dir = home.appendingPathComponent("Library/Application Support/AgentMonitor")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
