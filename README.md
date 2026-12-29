@@ -229,6 +229,4 @@ the data in tests and bug reports instead of pasting your own.
 
 ## License
 
-MIT, see `LICENSE`. Code from other projects is listed in `THIRD_PARTY.md`. The features were inspired by
-[Claude Code Agent Monitor](https://github.com/hoangsonww/Claude-Code-Agent-Monitor), and the look by
-[Mac Performance Monitor](https://github.com/Zesty0wl/mac-performance-monitor). Not affiliated with Anthropic, xAI, Google or OpenAI.
+MIT, see `LICENSE`. Code from other projects is listed in `THIRD_PARTY.md`. Not affiliated with Anthropic, xAI, Google or OpenAI.
