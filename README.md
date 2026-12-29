@@ -22,6 +22,7 @@ Antigravity, Gemini CLI, OpenCode, Copilot CLI, Cline and Aider.
 - **Live sessions:** who is working, who is waiting for you, and how full each context is.
 - **Everything an agent did:** prompts, replies, tool calls and their results, subagents and tasks, with search.
 - **Cost:** tokens and list prices by model, project, branch and day, with plan and API use kept apart, budgets, and how much of a Claude plan is used.
+- **Hierarchy:** sessions under the ones they were forked or moved to the background from, with their subagents, or all in one flat list.
 - **Changes:** the files a session edited, what is different in them, and two sessions side by side.
 - **Resources:** CPU, memory and power for each agent, kept for 14 days.
 - **Alerts:** an agent needs you, is stuck, repeats itself, keeps failing or passes a limit, on your Mac or through a webhook.

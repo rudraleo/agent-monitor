@@ -90,6 +90,8 @@ public enum Live {
             // Only while the other one is open: after that, this is where to go on.
             guard !r.movedTo.isEmpty, let to = registry.first(where: { $0.job == r.movedTo }).flatMap({ owner[$0.pid] }), to != id else { continue }
             sessions[i].movedTo = to
+            // Known here even when no tool call was copied.
+            if let c = index[to], sessions[c].parent == nil { sessions[c].parent = id }
             if sessions[i].status == .idle { sessions[i].status = .standby }
         }
         for i in sessions.indices where sessions[i].status == .idle && sessions[i].inProject { sessions[i].status = .standby }

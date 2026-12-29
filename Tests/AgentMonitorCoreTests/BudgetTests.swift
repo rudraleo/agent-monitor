@@ -89,6 +89,20 @@ import Testing
         #expect(try b.store.limits(now: now + 5000).count == 1)
     }
 
+    @Test func anIdleSessionsOldReportDoesNotLowerALimit() throws {
+        let b = try Box(), now = Date(timeIntervalSince1970: 1_800_000_000)
+        func report(_ used: Double, _ after: Double, resets: Double = 9000) throws -> [Double] {
+            try b.store.save([PlanLimit(client: .claudeCode, minutes: 300, used: used, resets: now + resets, at: now + after)])
+            return try b.store.limits(now: now).map(\.used)
+        }
+        #expect(try report(10, 0) == [10])
+        // Another session, whose last request was a while ago, reports later.
+        #expect(try report(4, 1) == [10] && report(10, 2) == [10] && report(12, 3) == [12])
+        #expect(try b.store.limits(now: now).first?.at == now + 3)
+        // The next window starts low, and what is said of the one before no longer counts.
+        #expect(try report(1, 4, resets: 27000) == [1] && report(12, 5) == [1])
+    }
+
     @Test func exportsAreSafeInASpreadsheet() throws {
         let t = Reports.Table(columns: ["a", "b"], rows: [["a": "=HYPERLINK(\"x\")", "b": 1.5], ["a": "x,\ny", "b": NSNull()]])
         #expect(String(decoding: t.csv, as: UTF8.self) == "a,b\r\n\"'=HYPERLINK(\"\"x\"\")\",1.5\r\n\"x,\ny\",\r\n")

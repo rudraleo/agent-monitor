@@ -188,6 +188,39 @@ private func result(error: Bool = false) -> String {
     #expect(try b.events(.tool).count == 1)
 }
 
+@Test func sessionsStandUnderTheOneTheyWereCopiedFrom() throws {
+    let b = try Sandbox()
+    func did(_ n: Int) -> String { assistant("m\(n)", call.replacingOccurrences(of: #""t1""#, with: "\"call\(n)\""), output: 5, second: n) }
+    let first = did(1), second = did(2)
+    try b.append(first)
+    Thread.sleep(forTimeInterval: 0.02)
+    try b.append(first + second, to: b.dir.path + "/projects/p/fork.jsonl")
+    Thread.sleep(forTimeInterval: 0.02)
+    // A copy of the copy holds calls of both.
+    try b.append(first + second + did(3), to: b.dir.path + "/projects/p/again.jsonl")
+    try b.indexer.update()
+    let sessions = try b.store.sessions(), s = Dictionary(uniqueKeysWithValues: sessions.map { ($0.nativeID, $0.parent) })
+    #expect(s["s1"] == .some(nil) && s["fork"] == "claudeCode:s1" && s["again"] == "claudeCode:fork")
+    #expect(SessionTree.items(sessions).map { "\($0.session.nativeID) \($0.depth) \($0.children)" } == ["s1 0 1", "fork 1 1", "again 2 0"])
+}
+
+@Test func theTreeKeepsEverySessionOnce() throws {
+    let b = try Sandbox()
+    try b.append(assistant("m1", call, output: 5))
+    try b.indexer.update()
+    let one = try #require(try b.store.sessions().first)
+    func row(_ id: String, _ parent: String? = nil) -> SessionRow { var s = one; (s.id, s.parent) = (id, parent); return s }
+    func tree(_ s: [SessionRow], _ folded: Set<String> = []) -> [String] { SessionTree.items(s, folded: folded).map { String(repeating: "-", count: $0.depth) + $0.id } }
+    // The parent moves up to its newest child, and the others keep their order.
+    let all = [row("child", "old"), row("new"), row("second", "old"), row("old"), row("last")]
+    #expect(tree(all) == ["old", "-child", "-second", "new", "last"])
+    #expect(tree(all, ["old"]) == ["old", "new", "last"])
+    // The parent is filtered out, or gone.
+    #expect(tree([row("child", "old"), row("new")]) == ["child", "new"])
+    // Links that go round in a circle hide nothing.
+    #expect(Set(tree([row("a", "b"), row("b", "a"), row("c", "a"), row("d", "d")])).count == 4)
+}
+
 /// The original also notes when each call really started, and a fork may leave those lines out.
 @Test func forkedCallIsCountedOnceWhenTheOriginalStartedLater() throws {
     let b = try Sandbox(), id = "toolu_01AbCdEfGhIjKlMnOp"

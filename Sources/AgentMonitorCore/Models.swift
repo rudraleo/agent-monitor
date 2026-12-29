@@ -81,6 +81,8 @@ public struct SessionRow: Identifiable, Sendable, Hashable {
     public var machine = ""
     /// Started from a Claude project, where a coordinator passes messages on.
     public var inProject = false
+    /// The session this one was copied from, by a fork or a move to the background.
+    public var parent: String?
     /// Runs on its own, without a window.
     public var inBackground = false
     /// The background session this conversation was moved to, and goes on in.

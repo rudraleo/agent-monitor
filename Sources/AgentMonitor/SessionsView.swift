@@ -3,12 +3,19 @@ import Charts
 import SwiftUI
 
 struct SessionsView: View {
+    enum Layout { case list, tree, board }
     enum Scope: String, CaseIterable { case open = "Open", all = "All" }
     @Environment(AppModel.self) private var model
     @Environment(Navigation.self) private var nav
     @State private var search = ""
     @State private var scope: Scope = .all
     @State private var client: AgentClient?
+    @AppStorage("sessionsAsTree") private var asTree = false
+    @AppStorage("sessionTab") private var tab: SessionDetail.Tab = .overview
+    @State private var folded: Set<String> = []
+    /// Each session's subagents, without those copied from its parent.
+    @State private var agentIDs: [String: Set<String>] = [:]
+    @State private var agents: [String: [SubagentRow]] = [:]
 
     private var shown: [SessionRow] {
         model.sessions.filter { (scope == .all || $0.status != .ended) && matches($0) }
@@ -53,12 +60,117 @@ struct SessionsView: View {
         Button("Start an agent", systemImage: "plus") { nav.launchShown = true }.labelStyle(.iconOnly).help("Start an agent (⌘N)")
     }
     private var layoutPicker: some View {
-        @Bindable var nav = nav
-        return Picker("Layout", selection: $nav.showsBoard) {
-            Image(systemName: "list.bullet").accessibilityLabel("List").tag(false)
-            Image(systemName: "rectangle.split.3x1").accessibilityLabel("Board").tag(true)
+        Picker("Layout", selection: Binding(get: { nav.showsBoard ? Layout.board : asTree ? .tree : .list }, set: {
+            nav.showsBoard = $0 == .board
+            if $0 != .board { asTree = $0 == .tree }
+        })) {
+            Image(systemName: "list.bullet").accessibilityLabel("List").tag(Layout.list)
+            Image(systemName: "list.bullet.indent").accessibilityLabel("Hierarchy").tag(Layout.tree)
+            Image(systemName: "rectangle.split.3x1").accessibilityLabel("Board").tag(Layout.board)
         }
-        .pickerStyle(.segmented).labelsHidden().fixedSize().help("Show sessions as a list or as a board")
+        .pickerStyle(.segmented).labelsHidden().fixedSize().help("Show sessions as a list, under the sessions they came from, or as a board")
+    }
+
+    private func line(_ s: SessionRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SessionLine(session: s)
+            HStack {
+                Text(s.last, format: .relative(presentation: .named))
+                Spacer()
+                Text("\(Format.calls(s.toolCalls)) · \(Format.cost(s))")
+            }
+            .font(.caption2).foregroundStyle(.tertiary).padding(.leading, 25)
+        }
+        .padding(.vertical, 3)
+    }
+
+    // MARK: Hierarchy
+
+    private enum TreeRow: Identifiable {
+        case session(SessionTree.Item)
+        case agents(session: String, count: Int, depth: Int)
+        case agent(SubagentRow, session: String, depth: Int)
+        var id: String {
+            switch self {
+            case .session(let i): i.id
+            case .agents(let s, _, _): "agents " + s
+            case .agent(let a, let s, _): Self.id(Navigation.Subagent(session: s, id: a.id))
+            }
+        }
+        static func id(_ a: Navigation.Subagent) -> String { "agent \(a.session) \(a.id)" }
+    }
+
+    private var rows: [TreeRow] {
+        SessionTree.items(shown, folded: folded).flatMap { i -> [TreeRow] in
+            let s = i.session.id, n = agentIDs[s]?.count ?? 0
+            guard n > 0 else { return [.session(i)] }
+            let listed = nav.listsSubagents.contains(s) ? agents[s] ?? [] : []
+            return [.session(i), .agents(session: s, count: n, depth: i.depth + 1)] + listed.map { .agent($0, session: s, depth: i.depth + 2) }
+        }
+    }
+
+    private var tree: some View {
+        let rows = rows
+        return List(rows, selection: Binding<String?>(
+            get: { nav.subagent.map { $0.session == nav.session ? TreeRow.id($0) : nil } ?? nav.session },
+            set: { chosen in
+                switch rows.first(where: { $0.id == chosen }) {
+                case .session(let i): (nav.session, nav.subagent) = (i.id, nil)
+                case .agent(let a, let s, _): (nav.session, nav.subagent, tab) = (s, .init(session: s, id: a.id), .agents)
+                case .agents(let s, _, _): toggle(&nav.listsSubagents, s)
+                case nil: break
+                }
+            })
+        ) { row in
+            switch row {
+            case .session(let i):
+                // Each row keeps room for the arrow, so that a session stands further left than those below it.
+                HStack(alignment: .top, spacing: 2) {
+                    Group {
+                        if i.children > 0 { arrow(open: !folded.contains(i.id), "the sessions that came from this one") { toggle(&folded, i.id) } } else { Color.clear }
+                    }
+                    .frame(width: 14, height: 14).padding(.top, 5)
+                    line(i.session)
+                }
+                .padding(.leading, indent(i.depth))
+            case .agents(let s, let n, let depth):
+                HStack(spacing: 4) {
+                    arrow(open: nav.listsSubagents.contains(s), "its subagents") { toggle(&nav.listsSubagents, s) }
+                    Text(n == 1 ? "1 subagent" : "\(n) subagents")
+                }
+                .font(.caption).foregroundStyle(.secondary).padding(.leading, indent(depth))
+            case .agent(let a, _, let depth):
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(a.description.isEmpty ? a.id : a.description).font(.caption.weight(.medium)).lineLimit(1)
+                    HStack {
+                        Text([a.type, Format.model(a.model)].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(Format.calls(a.toolCalls)) · \(Format.cost(a.cost))").fixedSize()
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(.leading, indent(depth)).help("What it cost is part of its session's cost")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .task(id: "\(model.revision) \(nav.listsSubagents.sorted())") { await loadAgents() }
+    }
+
+    private func indent(_ depth: Int) -> CGFloat { CGFloat(min(depth, 4)) * 18 }
+    private func toggle(_ set: inout Set<String>, _ id: String) { if set.remove(id) == nil { set.insert(id) } }
+    private func arrow(open: Bool, _ what: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).frame(width: 14, height: 14).contentShape(Rectangle()) }
+            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("\(open ? "Hide" : "Show") \(what)").help("\(open ? "Hide" : "Show") \(what)")
+    }
+
+    private func loadAgents() async {
+        let parents = Dictionary(model.sessions.map { ($0.id, $0.parent) }, uniquingKeysWith: { a, _ in a }), listed = nav.listsSubagents
+        let found = await model.query { store in
+            let all = try store.subagentIDs()
+            let own = all.reduce(into: [String: Set<String>]()) { $0[$1.key] = $1.value.subtracting((parents[$1.key] ?? nil).flatMap { all[$0] } ?? []) }
+            return (own, try listed.reduce(into: [String: [SubagentRow]]()) { out, s in out[s] = try store.subagents(session: s).filter { own[s]?.contains($0.id) == true } })
+        }
+        if let found { (agentIDs, agents) = found }
     }
 
     private var list: some View {
@@ -73,19 +185,7 @@ struct SessionsView: View {
                     ExportButton(report: "sessions") { ["since": Date.distantPast, "limit": 100_000] }
                     agentPicker
                 }
-                List(shown, selection: $nav.session) { s in
-                    VStack(alignment: .leading, spacing: 4) {
-                        SessionLine(session: s)
-                        HStack {
-                            Text(s.last, format: .relative(presentation: .named))
-                            Spacer()
-                            Text("\(Format.calls(s.toolCalls)) · \(Format.cost(s))")
-                        }
-                        .font(.caption2).foregroundStyle(.tertiary).padding(.leading, 25)
-                    }
-                    .padding(.vertical, 3)
-                }
-                .scrollContentBackground(.hidden)
+                if asTree { tree } else { List(shown, selection: $nav.session) { line($0) }.scrollContentBackground(.hidden) }
             }
             .padding([.top, .leading], 12)
             .frame(width: 350)
@@ -214,7 +314,8 @@ struct SessionOverview: View {
                             ("Started", session.started.formatted(date: .abbreviated, time: .shortened)),
                             ("Last activity", session.last.formatted(date: .abbreviated, time: .shortened)),
                             ("Version", recorded(session.version)), ("Session id", session.nativeID),
-                        ] + (session.movedTo != nil ? [("Moved", "Goes on in the background")] : session.inBackground ? [("Runs", "In the background")] : []))
+                        ] + (model.sessions.first { $0.id == session.parent }.map { [("Came from", $0.title)] } ?? [])
+                            + (session.movedTo != nil ? [("Moved", "Goes on in the background")] : session.inBackground ? [("Runs", "In the background")] : []))
                     }
                     VStack(spacing: 14) {
                         Panel("Context", symbol: "square.stack.3d.up") { DetailsLink { tab = .context } } content: {
@@ -460,6 +561,7 @@ struct ContextView: View {
 struct SubagentsView: View {
     @Environment(AppModel.self) private var model
     let session: String
+    @Environment(Navigation.self) private var nav
     @State private var agents: [SubagentRow] = []
     @State private var selection: String?
     @AppStorage("subagentsAsTable") private var asTable = false
@@ -492,6 +594,9 @@ struct SubagentsView: View {
         .task(id: model.revision) {
             let s = session
             agents = await model.query { try $0.subagents(session: s) } ?? []
+        }
+        .onChange(of: nav.subagent, initial: true) {
+            if let a = nav.subagent, a.session == session { selection = a.id }
         }
     }
 }
