@@ -296,6 +296,7 @@ import WidgetKit
     private(set) var conversationsAreLocked = false
     private func unlockConversations(_ store: Store) async {
         encryptsConversations = await offMain { store.conversationsAreEncrypted }
+        conversationsAreLocked = false
         guard encryptsConversations, !Self.isTestRun else { return }
         do {
             let open = try await offMainThrowing { try Vault.key().map { try store.unlockConversations($0) } ?? false }
@@ -411,6 +412,8 @@ import WidgetKit
                     removedMachines.removeAll { gone.contains($0) }
                     if !gone.isEmpty { base = await offMain { (try? store.sessions()) ?? [] }; historyChanged() }
                 }
+                // Some agents' long text is saved while it is read.
+                store.setSavesFullText(keepsConversations)
                 let p = try await offMainThrowing { try indexer.update(budget: 256 << 20) }
                 if progress != p { progress = p }
                 let problem = p.failures.first.map { "Could not read \(($0.key as NSString).lastPathComponent): \($0.value)" }
@@ -425,7 +428,6 @@ import WidgetKit
                 historyIsCurrent = true
                 if keepsConversations {
                     // In small steps, so new activity is still picked up while old text is saved.
-                    store.setSavesFullText(true)
                     let looked = try await offMainThrowing { try store.saveFullText() }
                     isSavingConversations = looked == 400
                     if isSavingConversations { continue }
@@ -543,14 +545,20 @@ import WidgetKit
     }
 
     /// Tells the widget and Shortcuts, when something changed and at least once a minute.
+    @ObservationIgnored private var glanceCost = ""
+    @ObservationIgnored private var glanceReloaded = Date.distantPast
     private func writeGlance() {
         guard !Self.isTestRun else { return }
         let g = currentGlance
-        let changed = !g.isSame(as: glance)
+        // Reloading a widget too often makes macOS put it off, so a new cost alone waits.
+        let changed = !g.isSame(as: glance) || (g.shownCost != glanceCost && g.at.timeIntervalSince(glanceReloaded) > 300)
         guard changed || g.at.timeIntervalSince(glance.at) > 60 else { return }
         glance = g
         do { try g.write() } catch { return }
-        if changed { WidgetCenter.shared.reloadAllTimelines() }
+        if changed {
+            (glanceCost, glanceReloaded) = (g.shownCost, g.at)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
     var currentGlance: Glance {
         var g = Glance()

@@ -47,7 +47,7 @@ import Testing
         try b.read()
         let s = try #require(b.sessions.first)
         #expect(try b.sessions.count == 1 && s.client == .geminiCLI && s.title == "Repair the map" && s.cwd == "/w/app" && s.subagents == 1)
-        #expect(s.toolCalls == 1 && s.toolErrors == 1 && s.tokensIn == 610 && s.tokensCached == 400 && s.tokensOut == 16 && s.contextTokens == 1000)
+        #expect(s.toolCalls == 1 && s.toolErrors == 1 && s.tokensIn == 610 && s.tokensCached == 400 && s.tokensOut == 16 && s.contextTokens == 1015)
         let e = try b.events(s.id)
         #expect(e.filter { $0.kind == .reply && $0.agent.isEmpty }.count == 1)
         #expect(e.first { $0.kind == .tool }?.result == "no such file")
@@ -136,7 +136,7 @@ import Testing
             """)
         try b.read()
         let all = try b.sessions.sorted { $0.started < $1.started }, s = try #require(all.first)
-        #expect(all.count == 1 || all.count == 2)
+        #expect(all.count == 2)
         #expect(s.title.hasPrefix("add a button") && s.model == "gpt-5" && s.cwd == b.dir.path + "/p")
         #expect(s.tokensIn == 12000 && s.tokensCached == 2500 && s.tokensOut == 1200 && s.cost == 0.03 && s.toolCalls == 1)
         let e = try b.events(s.id)
@@ -202,6 +202,43 @@ import Testing
         let other = try Store(url: b.dir.appendingPathComponent("db2/h.sqlite"))
         #expect(try Indexer(store: other, adapters: [OpenCodeAdapter(root: b.dir.path + "/oc")]).update().failures == [:])
         #expect(try other.sessions().count == 1)
+    }
+
+    /// OpenCode's fork copies messages under new ids, with their times, tokens and cost.
+    @Test func anOpenCodeForkIsCountedOnce() throws {
+        let b = try Box { OpenCodeAdapter(root: $0 + "/oc") }
+        let q = try openCode(b.dir.path + "/oc", second: false)
+        try b.read()
+        try q.write { try $0.execute(sql: """
+            INSERT INTO session VALUES ('ses_9', NULL, '/w/app', 'Fork', '2.1', 1766200010000, 1766200010000);
+            INSERT INTO message SELECT 'fork_' || id, 'ses_9', time_created, 0, data FROM message WHERE session_id = 'ses_1';
+            INSERT INTO part SELECT 'fork_' || id, 'fork_' || message_id, 'ses_9', time_created, 0, data FROM part WHERE session_id = 'ses_1';
+            """) }
+        b.indexer.lookAgain()
+        try b.read()
+        #expect(try b.sessions.count == 2)
+        #expect(try b.store.totals(since: .distantPast).cost == 0.5 && b.store.totals(since: .distantPast).toolCalls == 1)
+        // The original goes on and is read again; its call is still its own.
+        try q.write { try $0.execute(sql: "UPDATE session SET time_updated = time_updated + 60000 WHERE id = 'ses_1'") }
+        try b.read()
+        #expect(try b.store.totals(since: .distantPast).cost == 0.5 && b.store.totals(since: .distantPast).toolCalls == 1)
+        #expect(try b.sessions.first { $0.nativeID == "ses_1" }?.copiedCalls == 0)
+    }
+
+    @Test func savedCopiesOutliveARereadThatCannotSave() throws {
+        let b = try Box { ClineAdapter(roots: [$0 + "/c"]) }
+        func chat(_ more: String) -> String { #"[{"ts":1766200000000,"type":"say","say":"text","text":"\#(long) end"}\#(more)]"# }
+        try b.write("c/tasks/1/ui_messages.json", chat(""))
+        try b.read()
+        let e = try #require(b.events(b.sessions[0].id).first)
+        #expect(b.store.detail(e).input.hasSuffix(" end"))
+        b.store.setSavesFullText(false)
+        try b.write("c/tasks/1/ui_messages.json", chat(#",{"ts":1766200001000,"type":"say","say":"text","text":"\#(long) later"}"#))
+        try b.read()
+        let now = try b.events(b.sessions[0].id)
+        #expect(now.map { b.store.detail($0).input.hasSuffix(" end") }.filter { $0 }.count == 1)
+        // Nothing new is saved while saving is off.
+        #expect(now.allSatisfy { !b.store.detail($0).input.hasSuffix(" later") })
     }
 
     @Test func aLateResultKeepsTheArgumentsAndHidesSecrets() throws {

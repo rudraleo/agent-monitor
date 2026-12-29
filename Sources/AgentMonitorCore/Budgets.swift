@@ -115,11 +115,15 @@ extension Store {
     public func state(_ b: Budget, planSince: Date?, now: Date = Date(), calendar: Calendar = .current) throws -> BudgetState {
         func cost(_ from: Date) throws -> Double {
             let s = try billing(since: from, planSince: planSince, project: b.project, client: b.client)
-            return b.countsPlan ? s.total : s.api
+            return b.countsPlan ? s.total : s.total - s.subscription
         }
         let period = b.interval(now, calendar), spent = try cost(period.start)
         let week = now.addingTimeInterval(-7 * 86400)
-        let first = try pool.read { try Double.fetchOne($0, sql: "SELECT MIN(ts) FROM usage") } ?? now.timeIntervalSince1970
+        // From when this agent or project was first used, not the oldest of all.
+        let first = try pool.read {
+            try Double.fetchOne($0, sql: "SELECT MIN(ts) FROM usage WHERE (?1 = '' OR client = ?1) AND (?2 = '' OR session IN (SELECT id FROM sessions WHERE cwd = ?2))",
+                                arguments: [b.client?.rawValue ?? "", b.project])
+        } ?? now.timeIntervalSince1970
         // With less than a week of history, the pace is what there is, over a day at least.
         let days = min(7, max(1, (now.timeIntervalSince1970 - first) / 86400))
         let left = max(0, period.end.timeIntervalSince(now)) / 86400

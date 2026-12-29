@@ -61,16 +61,14 @@ extension Store {
     /// Gives a cost to usage saved before its model had a published price.
     func fillPrices() throws {
         let missing = try pool.read { try String.fetchAll($0, sql: "SELECT DISTINCT model FROM usage WHERE listed IS NULL") }
-        for m in missing {
-            guard let p = Pricing.published(m) else { continue }
-            try pool.write {
-                try $0.execute(
-                    sql: """
-                        UPDATE usage SET listed = (input * ?1 + cache_write * ?2 + cache_read * ?3 + output * ?4) / 1e6,
-                          cost = CASE WHEN EXISTS(SELECT 1 FROM prices WHERE model = ?5) THEN cost
-                                 ELSE (input * ?1 + cache_write * ?2 + cache_read * ?3 + output * ?4) / 1e6 END
-                        WHERE model = ?5 AND listed IS NULL
-                        """, arguments: [p.input, p.write, p.read, p.output, m])
+        for m in missing where Pricing.published(m) != nil {
+            try pool.write { db in
+                let custom = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM prices WHERE model = ?)", arguments: [m]) ?? false
+                for r in try Row.fetchAll(db, sql: "SELECT rowid, * FROM usage WHERE model = ? AND listed IS NULL", arguments: [m]) {
+                    let long: Int = r["write1h"], write: Int = r["cache_write"]
+                    let cost = Pricing.cost(model: m, input: r["input"], write5m: write - long, write1h: long, read: r["cache_read"], output: r["output"])
+                    try db.execute(sql: "UPDATE usage SET listed = ?1, cost = CASE WHEN ?2 THEN cost ELSE ?1 END WHERE rowid = ?3", arguments: [cost, custom, r["rowid"] as Int64])
+                }
             }
         }
     }

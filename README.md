@@ -103,7 +103,7 @@ type them, and the last may be unfinished. Its index is in the same file, can ab
 
 Settings can also encrypt the saved full copies, with a key kept in your login Keychain. It is off to begin with. Previews of up to 1,500 characters stay
 readable in `history.sqlite`, and the agents' own files are never encrypted. Searching full text gets slower, and `agentmon` and connected agents then see only shortened text.
-If the key is lost, the copies can't be read and can only be deleted.
+If the key is lost, the copies can't be read and can only be deleted. While they are locked, no new ones are saved.
 
 | Agent | Sessions, tools, tokens | Live status | Cost |
 | --- | --- | --- | --- |
@@ -120,7 +120,7 @@ If the key is lost, the copies can't be read and can only be deleted.
 | Claude Desktop, Grok Bot | Processes only | No | No |
 
 Claude Desktop and Grok Bot keep no conversation files that can be read; what is on the Mac is a browser cache beside their sign-in data, which the app leaves alone.
-Grok Build does not record how a tool call ended, so its calls never count as failed.
+Grok Build does not record how a tool call ended, and neither does Cline, so their calls never count as failed. Gemini CLI does not record how long one took.
 
 ## Extensions
 
@@ -216,7 +216,7 @@ Sounds are in Settings, and off to begin with.
 
 **Activity** has a map of the hours agents work and a health score. The score is the plain average of the parts listed under it.
 **Tools** can show what agents call just before and after a tool. **Usage** can be saved as a CSV or JSON file; so can the session list. By branch, a whole session counts for
-the branch it was last on. A session's **Overview** shows its task list, and
+the branch it was last on, and by project for the folder it began in. A session's **Overview** shows its task list, and
 **Subagents** shows a timeline of who ran when. **Files** lists what it edited with its own tools and, while it is open, what git sees as changed; the difference is against
 the last commit before the session, so it includes your own changes. **Compare** puts two sessions side by side. **Stop** interrupts an agent on this Mac, after asking you.
 
@@ -235,6 +235,7 @@ exist (names only, never values), the Claude Code settings files, and the plan t
 "plan" or "API". Claude usage from before that was saved is assumed to be on the current plan and shown as assumed.
 All amounts are list-price estimates, except Grok's, which it records itself. Settings > Prices changes what a model costs, past requests included.
 Gemini has published prices; cache writes, charged from 12 January 2027, are not recorded by Antigravity. Extra usage beyond a plan cannot be told apart.
+Claude Code keeps no token counts for the small requests behind web searches and page fetches, or for some others, so its real total is a little higher than what is shown.
 
 **Budgets** on the Usage page are for a day, week or month, for everything or one agent, and count list prices. The forecast continues the pace of the last seven days.
 **Plan limits** are what Claude Code reports to its status line. Turning them on adds a small command to that setting, after a backup, and keeps the status line you had.

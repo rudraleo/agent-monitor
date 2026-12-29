@@ -210,7 +210,17 @@ public final class Store: @unchecked Sendable {
                 UPDATE events SET copied = 1 WHERE kind = 'tool' AND copied = 0 AND length(call_id) >= 16 AND EXISTS(
                   SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool
                     AND o.session != events.session AND o.copied = 0 AND o.id < events.id);
+                UPDATE events SET copied = 0 WHERE kind = 'tool' AND copied = 1 AND length(call_id) >= 16
+                  AND id = (SELECT MIN(o.id) FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool)
+                  AND NOT EXISTS(SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool AND o.copied = 0);
+                ALTER TABLE usage ADD COLUMN write1h INTEGER NOT NULL DEFAULT 0;
                 """)
+            // Sessions used to belong to the folder they were in last.
+            for path in try String.fetchAll(db, sql: "SELECT path FROM files WHERE path LIKE '%.jsonl'") {
+                let id = "claudeCode:" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+                guard let cwd = try String.fetchOne(db, sql: "SELECT cwd FROM sessions WHERE id = ?", arguments: [id]), let p = ClaudeAdapter.project(cwd, file: path), p != cwd else { continue }
+                try db.execute(sql: "UPDATE sessions SET cwd = ? WHERE id = ?", arguments: [p, id])
+            }
         }
         return m
     }
@@ -306,11 +316,11 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    /// When each alert last fired, for the longest cooldown.
+    /// When each alert last fired: within a day, or ever for those that are told once.
     public func lastFired() throws -> [String: Date] {
         try pool.read { db in
             let rows = try Row.fetchAll(
-                db, sql: "SELECT kind || ':' || key id, MAX(ts) t FROM alerts WHERE ts > ? GROUP BY kind, key",
+                db, sql: "SELECT kind || ':' || key id, MAX(ts) t FROM alerts WHERE ts > ? OR kind IN (\(AlertKind.allCases.filter { $0.cooldown == .infinity }.map { "'\($0.rawValue)'" }.joined(separator: ","))) GROUP BY kind, key",
                 arguments: [Date().timeIntervalSince1970 - 86400])
             return Dictionary(uniqueKeysWithValues: rows.map { ($0["id"], Date(timeIntervalSince1970: $0["t"])) })
         }
@@ -343,10 +353,10 @@ public final class Store: @unchecked Sendable {
                     LEFT JOIN (SELECT session, SUM(input) input, SUM(cache_write + cache_read) cached,
                                SUM(output) output, SUM(cost) cost FROM usage GROUP BY session) u
                       ON u.session = s.id
-                    LEFT JOIN (SELECT session, COUNT(*) calls, SUM(status = 'error') errors,
+                    LEFT JOIN (SELECT session, COUNT(*) calls, SUM(status = 'error' AND copied = 0) errors,
                                SUM(copied) copied FROM events WHERE kind = 'tool' GROUP BY session) e ON e.session = s.id
                     LEFT JOIN (SELECT session, COUNT(*) n, MAX(last) last FROM agents GROUP BY session) a ON a.session = s.id
-                    WHERE s.last >= ? AND (s.model != '' OR e.calls > 0) ORDER BY s.last DESC
+                    WHERE s.last >= ? AND (s.model != '' OR e.calls > 0 OR EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.kind = 'reply')) ORDER BY s.last DESC
                     """, arguments: [since?.timeIntervalSince1970 ?? 0])
             let points = try Self.compactionPoints(db)
             return rows.compactMap(Self.session).map { s in
@@ -576,11 +586,13 @@ public final class Store: @unchecked Sendable {
         }
         // Buckets align to local time so a daily bar is a local day.
         let shift = Double(TimeZone.current.secondsFromGMT())
+        // A day's length changes with the clocks, so days are left to the calendar.
+        let start = bucket >= 86400 ? "CAST(strftime('%s', ts, 'unixepoch', 'localtime', 'start of day', 'utc') AS REAL) + 0 * (? + ? + ? + ?)" : "CAST((ts + ?) / ? AS INTEGER) * ? - ?"
         return try pool.read { db in
             try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT CAST((ts + ?) / ? AS INTEGER) * ? - ? b, model, \(value) v
+                    SELECT \(start) b, model, \(value) v
                     FROM usage WHERE ts >= ? GROUP BY b, model ORDER BY b
                     """, arguments: [shift, bucket, bucket, shift, since.timeIntervalSince1970]
             ).compactMap { r in

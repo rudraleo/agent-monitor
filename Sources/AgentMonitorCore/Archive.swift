@@ -182,6 +182,17 @@ public final class Archive: @unchecked Sendable {
         }
     }
 
+    /// Keeps copies whose events were stored again under other ids. Works without the key.
+    func move(_ events: [(from: Int64, to: Int64, ts: Double)]) throws {
+        try queue.write { db in
+            for e in events { try db.execute(sql: "DELETE FROM words WHERE rowid = ?", arguments: [e.from]) }
+            // By way of negative ids, as an old id may be another's new one.
+            for e in events { try db.execute(sql: "UPDATE bodies SET event = ?, ts = ? WHERE event = ?", arguments: [-e.to, e.ts, e.from]) }
+            try db.execute(sql: "DELETE FROM bodies WHERE -event IN (SELECT event FROM bodies WHERE event < 0)")
+            try db.execute(sql: "UPDATE bodies SET event = -event WHERE event < 0")
+        }
+    }
+
     func remove(events: [Int64]) throws {
         try queue.write { db in
             for e in events {
@@ -223,6 +234,7 @@ public final class Archive: @unchecked Sendable {
 }
 
 extension Store {
+    var canKeep: Bool { archiveLock.withLock { savesFullText } && !archive.isLocked }
     public func setSavesFullText(_ on: Bool) {
         archiveLock.withLock { savesFullText = on }
     }

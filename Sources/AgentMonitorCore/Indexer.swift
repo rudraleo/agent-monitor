@@ -34,6 +34,8 @@ public final class Indexer: @unchecked Sendable {
     }
 
     private var adapters: [any TranscriptAdapter]
+    /// For tests: looks for new files on the next pass.
+    func lookAgain() { listed = -.infinity }
     /// Also reads what was copied from these computers. Call from the same queue as `update`.
     public func include(_ all: [Machine], in machines: Machines) {
         adapters = own + machines.adapters(all)
@@ -62,6 +64,9 @@ public final class Indexer: @unchecked Sendable {
             if let r = adapter.revision(f) { work.append((f, adapter, r, 0)); continue }
             var st = stat()
             guard stat(f.path, &st) == 0 else { continue }
+            // Claude Code links a subagent's file into the fork of its session. The link is newer than the file.
+            var own = stat()
+            if lstat(f.path, &own) == 0 { st.st_birthtimespec = own.st_birthtimespec }
             work.append((f, adapter, Int64(st.st_size), Double(st.st_birthtimespec.tv_sec) + Double(st.st_birthtimespec.tv_nsec) / 1e9))
         }
         work.sort { $0.born < $1.born }
@@ -148,7 +153,10 @@ public final class Indexer: @unchecked Sendable {
     /// Reads all of a file that is not one record a line, in place of what was stored of it.
     private func replace(_ f: SourceFile, adapter: any TranscriptAdapter, revision: Int64) throws {
         let records = try adapter.records(f)
-        let old = try store.pool.read { try Int64.fetchAll($0, sql: "SELECT id FROM events WHERE path = ?", arguments: [f.path]) }
+        func stored() throws -> [(id: Int64, call: String, ts: Double)] {
+            try store.pool.read { try Row.fetchAll($0, sql: "SELECT id, COALESCE(call_id, '') c, ts FROM events WHERE path = ?", arguments: [f.path]).map { ($0["id"], $0["c"], $0["ts"]) } }
+        }
+        let old = try stored()
         let long = adapter.savesText ? Writer.LongText() : nil
         var state = FileState()
         try store.pool.write { db in
@@ -162,8 +170,15 @@ public final class Indexer: @unchecked Sendable {
             try out.save(state)
             try db.execute(sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)", arguments: [f.path, revision, try JSONEncoder().encode(state)])
         }
-        try store.archive.remove(events: old)
-        try keep(long)
+        if store.canKeep {
+            try store.archive.remove(events: old.map(\.id))
+            try keep(long)
+        } else {
+            // The text can't be saved again now, so what was saved before stays with its events.
+            let new = Dictionary(try stored().filter { !$0.call.isEmpty }.map { ($0.call, $0) }, uniquingKeysWith: { a, _ in a })
+            try store.archive.move(old.compactMap { o in new[o.call].map { (o.id, $0.id, $0.ts) } })
+            try store.archive.remove(events: old.filter { new[$0.call] == nil }.map(\.id))
+        }
         known[f.path] = (revision, state)
     }
 

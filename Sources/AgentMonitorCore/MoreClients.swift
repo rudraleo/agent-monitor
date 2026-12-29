@@ -72,13 +72,13 @@ struct GeminiAdapter: TranscriptAdapter {
                 try out.call(c.str("id"), c.str("name"), c.obj("args"), ts: started, line: line)
                 guard ["success", "error", "cancelled"].contains(status) else { continue }
                 let shown = c["resultDisplay"] as? String ?? Self.text(c["result"])
-                try out.finish(callID: c.str("id"), ts: started, error: status == "error", result: shown, decision: status == "cancelled" ? "Cancelled" : "", line: line)
+                try out.finish(callID: c.str("id"), ts: started, error: status == "error", result: shown, decision: status == "cancelled" ? "Cancelled" : "", isTimed: false, line: line)
             }
             let t = m.obj("tokens")
             guard !t.isEmpty else { return }
             // Cached tokens are counted inside the input; thinking is not counted inside the output.
             let read = t.int("cached"), input = max(0, t.int("input") - read), thinking = t.int("thoughts"), output = t.int("output") + thinking
-            if out.file.agent.isEmpty { s.contextTokens = t.int("input") }
+            if out.file.agent.isEmpty { s.contextTokens = t.int("input") + output }
             if !m.str("model").isEmpty { s.model = m.str("model") }
             try out.usage(
                 id: "\(out.file.path.hashValueForever):\(id)", ts: ts, model: s.model, input: input, write: 0, read: read, output: output, thinking: thinking,
@@ -246,8 +246,8 @@ struct ClineAdapter: TranscriptAdapter {
             s.pending = []
         case "tool", "ask:tool":
             try out.call(id, inner.str("tool"), inner.filter { $0.key != "tool" }, ts: ts, line: line)
-            // Whether it worked is not part of the record.
-            try out.finish(callID: id, ts: ts, error: false, result: "", line: line)
+            // Whether it worked, and how long it took, is not part of the record.
+            try out.finish(callID: id, ts: ts, error: false, result: "", isTimed: false, line: line)
         case "use_mcp_server", "ask:use_mcp_server":
             try out.call(id, "mcp__\(inner.str("serverName"))__\(inner.str("toolName"))", ["arguments": inner.str("arguments")], ts: ts, line: line)
             s.pending = [id]
@@ -560,7 +560,8 @@ final class OpenCodeAdapter: TranscriptAdapter, @unchecked Sendable {
         // It records nothing to pay when a plan covers the request; the list price is shown like for other agents.
         let own = (o["cost"] as? NSNumber)?.doubleValue ?? 0
         try out.usage(
-            id: o.str("id"), ts: ts, model: s.model, input: input, write: write, read: read, output: output, thinking: thinking,
+            // A fork copies each message under a new id, with its time and tokens.
+            id: "\(ts):\(s.model):\(input):\(read):\(write):\(output)", ts: ts, model: s.model, input: input, write: write, read: read, output: output, thinking: thinking,
             cost: own > 0 ? own : Pricing.cost(model: s.model, input: input, write5m: write, write1h: 0, read: read, output: output))
     }
 }

@@ -195,7 +195,7 @@ private func result(error: Bool = false) -> String {
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [1])
     #expect(try b.store.sessions().map(\.toolCalls) == [1, 1])
     // History saved before this was noticed is put right.
-    try b.store.pool.write { try $0.execute(sql: "UPDATE events SET copied = 0; DROP INDEX events_copies; DELETE FROM grdb_migrations WHERE identifier = 'v12'") }
+    try b.store.pool.write { try $0.execute(sql: "UPDATE events SET copied = 0; DROP INDEX events_copies; ALTER TABLE usage DROP COLUMN write1h; DELETE FROM grdb_migrations WHERE identifier = 'v12'") }
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [2])
     let again = try Store(url: URL(fileURLWithPath: b.store.pool.path))
     #expect(try again.toolStats(since: .distantPast).map(\.calls) == [1])

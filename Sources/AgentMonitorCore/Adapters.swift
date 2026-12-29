@@ -62,9 +62,37 @@ struct ClaudeAdapter: TranscriptAdapter {
                             agentType: meta.str("agentType"), agentDescription: meta.str("description")))
                 }
                 found += workflows(item, session: session)
+                let calls = item + "/subagents/\(Self.sideCalls)/calls.jsonl.record"
+                if FileManager.default.fileExists(atPath: calls) { found.append(SourceFile(client: .claudeCode, path: calls, nativeID: session, agent: Self.sideCalls)) }
             }
         }
         return found
+    }
+
+    /// Requests Claude Code makes for itself, such as summing up a conversation to compact it. They have a file of their own,
+    /// where what was sent names the model and what came back has the tokens. Those for web pages and searches leave tokens out.
+    static let sideCalls = "model-calls"
+    private func sideCall(_ o: JSON, state s: inout FileState, out: Writer) throws {
+        let a = o.obj("attachment"), source = a.str("source"), came = a.obj("came"), u = came.obj("usage")
+        guard a.str("type") == "model_call" else { return }
+        // Two kinds can be under way at once, so the model is remembered for each.
+        if !a.obj("sent").str("model").isEmpty { s.sent = (s.sent ?? [:]).merging([source: a.obj("sent").str("model")]) { $1 } }
+        guard let model = s.sent?[source], !came.str("requestId").isEmpty, !u.isEmpty else { return }
+        try usage(u, id: came.str("requestId"), model: model, ts: s.last, out: out)
+    }
+
+    /// The folder a session began in names the folder its file is in. A session that moves about still belongs to that project.
+    static func project(_ cwd: String, file: String) -> String? {
+        let name = ((file as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        var dir = cwd
+        while dir.count > 1 {
+            if String(dir.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" }) == name { return dir }
+            dir = (dir as NSString).deletingLastPathComponent
+        }
+        return nil
+    }
+    func finish(_ file: SourceFile, state s: inout FileState) {
+        if file.agent.isEmpty, let p = Self.project(s.cwd, file: file.path) { s.cwd = p }
     }
 
     /// Agents started by a workflow have a folder for each run. The run's own file, written when
@@ -100,7 +128,8 @@ struct ClaudeAdapter: TranscriptAdapter {
     func parse(_ o: JSON, line: LineScanner.Line, state s: inout FileState, out: Writer) throws {
         let ts = Parse.date(o.str("timestamp"))
         if let ts { s.touch(ts) }
-        if !o.str("cwd").isEmpty { s.cwd = o.str("cwd") }
+        if out.file.agent == Self.sideCalls { return try sideCall(o, state: &s, out: out) }
+        if s.cwd.isEmpty { s.cwd = o.str("cwd") }
         if !o.str("gitBranch").isEmpty { s.branch = o.str("gitBranch") }
         if !o.str("version").isEmpty { s.version = o.str("version") }
         if !o.str("entrypoint").isEmpty { s.entrypoint = o.str("entrypoint") }
@@ -193,14 +222,18 @@ struct ClaudeAdapter: TranscriptAdapter {
         s.model = model
         s.contextWindow = Pricing.contextWindow(model: model)
         let u = m.obj("usage")
+        s.contextTokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce(0) { $0 + u.int($1) }
+        try usage(u, id: m.str("id"), model: model, ts: ts, out: out)
+    }
+
+    private func usage(_ u: JSON, id: String, model: String, ts: Double, out: Writer) throws {
         let write = u.int("cache_creation_input_tokens")
         let write1h = min(write, u.obj("cache_creation").int("ephemeral_1h_input_tokens"))
         let input = u.int("input_tokens")
         let read = u.int("cache_read_input_tokens")
         let output = u.int("output_tokens")
-        s.contextTokens = input + write + read + output
         try out.usage(
-            id: m.str("id"), ts: ts, model: model, input: input, write: write, read: read, output: output,
+            id: id, ts: ts, model: model, input: input, write: write, write1h: write1h, read: read, output: output,
             thinking: u.obj("output_tokens_details").int("thinking_tokens"),
             cost: Pricing.cost(
                 model: model, input: input, write5m: write - write1h, write1h: write1h, read: read,
