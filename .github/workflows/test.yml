@@ -5,6 +5,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push replaces the checks of the one before it.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: xcode-27
@@ -30,7 +34,9 @@ jobs:
         with:
           name: agentmon-intel
       - run: chmod +x agentmon-intel && Scripts/smoke.sh ./agentmon-intel
+  # After the other one, as GitHub seldom has two of these machines for us and gives up on a job after 15 minutes.
   screens:
+    needs: test
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
