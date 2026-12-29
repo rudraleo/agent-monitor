@@ -85,7 +85,12 @@ public final class HookListener: @unchecked Sendable {
     private let path: String
     private let source: DispatchSourceRead
 
-    public init(path: String = HookListener.defaultPath, onEvent: @escaping @Sendable (HookEvent) -> Void) throws {
+    public convenience init(path: String = HookListener.defaultPath, onEvent: @escaping @Sendable (HookEvent) -> Void) throws {
+        // Each message is read on its own, so one that never ends doesn't hold up the others.
+        try self.init(path: path, readers: DispatchQueue(label: "hooks.read", qos: .utility, attributes: .concurrent), onEvent: onEvent)
+    }
+
+    init(path: String, readers: DispatchQueue, onEvent: @escaping @Sendable (HookEvent) -> Void) throws {
         func fail(_ code: Int32 = errno) -> POSIXError { POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -117,8 +122,6 @@ public final class HookListener: @unchecked Sendable {
         self.fd = fd
         self.path = path
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "hooks", qos: .utility))
-        // Each message is read on its own, so one that never ends doesn't hold up the others.
-        let readers = DispatchQueue(label: "hooks.read", qos: .utility, attributes: .concurrent)
         let free = DispatchSemaphore(value: 16)
         source.setEventHandler {
             let client = accept(fd, nil, nil)
@@ -127,7 +130,8 @@ public final class HookListener: @unchecked Sendable {
             let arrived = Date()
             readers.async {
                 defer { close(client); free.signal() }
-                if let e = HookEvent(Self.message(client, until: arrived + 2), now: arrived) { onEvent(e) }
+                // The time counts from here. A busy Mac may start this late, and the message is still there to read.
+                if let e = HookEvent(Self.message(client, until: Date() + 2), now: arrived) { onEvent(e) }
             }
         }
         source.setCancelHandler { close(fd) }
