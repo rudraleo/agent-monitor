@@ -21,12 +21,16 @@ Antigravity, Gemini CLI, OpenCode, Copilot CLI, Cline and Aider.
 
 - **Live sessions:** who is working, who is waiting for you, and how full each context is.
 - **Everything an agent did:** prompts, replies, tool calls and their results, subagents and tasks, with search.
-- **Cost:** tokens and list prices by model, project and day, with plan and API use kept apart.
+- **Cost:** tokens and list prices by model, project, branch and day, with plan and API use kept apart, budgets, and how much of a Claude plan is used.
+- **Changes:** the files a session edited, what is different in them, and two sessions side by side.
 - **Resources:** CPU, memory and power for each agent, kept for 14 days.
-- **Alerts:** an agent needs you, is stuck, keeps failing or passes a limit, on your Mac or through a webhook.
+- **Alerts:** an agent needs you, is stuck, repeats itself, keeps failing or passes a limit, on your Mac or through a webhook.
 - **Extensions:** the plugins, skills, MCP servers, hooks and settings of each agent, and marketplaces to add more from.
+- **Widget and Shortcuts:** who is waiting, who is working and what today cost.
 - **Ask:** questions answered by Apple's on-device model, on Macs with Apple Intelligence turned on.
 - **Leo:** a small lion who naps when nothing is running.
+
+Only agents found on your Mac appear. Without any, the pages and the widget say so instead of showing empty panels.
 
 | One session | What fills its context |
 | --- | --- |
@@ -41,6 +45,9 @@ The projects and figures in these pictures are invented. `Scripts/screenshots.sh
 There is no account, analytics or server, and what the app reads stays on your Mac by default. Data leaves it only through things you
 turn on or start yourself: webhooks, marketplaces and installs, agents you run from the app, and agents you connect to its reports.
 The app's database holds text from your conversations, so treat it as you would the agents' own files.
+
+Passwords, keys and tokens in a usual form are hidden before text is saved. No list of patterns finds every secret, and the agents' own files,
+copies from other computers and what you open from them are not changed.
 
 ## Install
 
@@ -68,6 +75,8 @@ For development:
 
     Scripts/bundle.sh --run      # build and open "build/Agent Monitor.app"
     swift test                   # core tests
+    Scripts/ui-test.sh           # opens the app on invented data and checks its keys and screens
+    Scripts/smoke.sh .build/debug/agentmon   # compares the reports with plain sums
     swift run agentmon status    # check the data layer without the app
     Scripts/dmg.sh               # make the DMG for other people
 
@@ -92,6 +101,10 @@ be read after the agent deletes its file. That can include anything the agent re
 Settings (Command-comma). Search covers the previews and the saved text. In the saved text it finds whole words in the order you
 type them, and the last may be unfinished. Its index is in the same file, can about double its size, and goes when you delete the copies.
 
+Settings can also encrypt the saved full copies, with a key kept in your login Keychain. It is off to begin with. Previews of up to 1,500 characters stay
+readable in `history.sqlite`, and the agents' own files are never encrypted. Searching full text gets slower, and `agentmon` and connected agents then see only shortened text.
+If the key is lost, the copies can't be read and can only be deleted.
+
 | Agent | Sessions, tools, tokens | Live status | Cost |
 | --- | --- | --- | --- |
 | Claude Code, including sessions started in Claude Desktop | Yes | Reported by the agent | Estimated from list prices |
@@ -105,6 +118,9 @@ type them, and the last may be unfinished. Its index is in the same file, can ab
 | Aider | Yes | Estimated | Recorded by the agent |
 | Grok Build | Conversations and tool calls, without tokens or tool results | Estimated | No |
 | Claude Desktop, Grok Bot | Processes only | No | No |
+
+Claude Desktop and Grok Bot keep no conversation files that can be read; what is on the Mac is a browser cache beside their sign-in data, which the app leaves alone.
+Grok Build does not record how a tool call ended, so its calls never count as failed.
 
 ## Extensions
 
@@ -151,6 +167,7 @@ in Agent Monitor instead.
 
 "Stuck agent" needs a status the agent reports itself, so it covers Claude Code, and Grok CLI and Codex with their hooks on. It stays quiet while anything the
 agent started is using the CPU. "Repeated failures" counts tool calls and API requests that fail within 10 minutes.
+"Going in circles" tells you when the same call keeps failing, or one file is edited again and again while calls fail. "Shared folder", off to begin with, tells you when two sessions work in one folder at once.
 Alerts stay marked until you open them or mark them as seen; a "Needs you" alert clears once you answer.
 
 ### Webhooks
@@ -171,7 +188,7 @@ sent until you add one. Create an incoming webhook at the service, paste its add
 
 ## Asking from an agent or the command line
 
-`agentmon` is inside the app, in `Contents/MacOS`. Try `agentmon sessions --sort cost`, `agentmon usage --by day` or `agentmon search "text"`; `--json` is for scripts.
+`agentmon` is inside the app, in `Contents/MacOS`. Try `agentmon sessions --sort cost`, `agentmon usage --by day` or `agentmon search "text"`; `--json` and `--csv` are for scripts.
 `agentmon mcp` is a read-only MCP server with the same reports. Settings > Connect adds it to an agent. Session names and conversations are left out unless you
 include them (`--with-text`), because what an agent reads goes to its AI provider. If you move the app, add it again.
 
@@ -198,8 +215,12 @@ Leo, the lion in the corner, naps when nothing runs and tells you when something
 Sounds are in Settings, and off to begin with.
 
 **Activity** has a map of the hours agents work and a health score. The score is the plain average of the parts listed under it.
-**Tools** can show what agents call just before and after a tool. A session's **Overview** shows its task list, and
-**Subagents** shows a timeline of who ran when.
+**Tools** can show what agents call just before and after a tool. **Usage** can be saved as a CSV or JSON file; so can the session list. By branch, a whole session counts for
+the branch it was last on. A session's **Overview** shows its task list, and
+**Subagents** shows a timeline of who ran when. **Files** lists what it edited with its own tools and, while it is open, what git sees as changed; the difference is against
+the last commit before the session, so it includes your own changes. **Compare** puts two sessions side by side. **Stop** interrupts an agent on this Mac, after asking you.
+
+The desktop widget shows what the app last wrote, so the app must be running. The Shortcuts actions are Get Agents Waiting for Me, Count Working Agents and Get Agent Cost Today.
 
 Command-N starts Claude Code, Codex, Grok CLI or Antigravity in a folder, and an ended session has a Resume button. Both open the
 app that handles `.command` files, normally Terminal, and the agent asks for permission there as usual.
@@ -214,6 +235,9 @@ exist (names only, never values), the Claude Code settings files, and the plan t
 "plan" or "API". Claude usage from before that was saved is assumed to be on the current plan and shown as assumed.
 All amounts are list-price estimates, except Grok's, which it records itself. Settings > Prices changes what a model costs, past requests included.
 Gemini has published prices; cache writes, charged from 12 January 2027, are not recorded by Antigravity. Extra usage beyond a plan cannot be told apart.
+
+**Budgets** on the Usage page are for a day, week or month, for everything or one agent, and count list prices. The forecast continues the pace of the last seven days.
+**Plan limits** are what Claude Code reports to its status line. Turning them on adds a small command to that setting, after a backup, and keeps the status line you had.
 
 ## Colours
 

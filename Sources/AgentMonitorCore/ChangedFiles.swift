@@ -87,6 +87,16 @@ public struct GitWork: Sendable {
         return r.out.split(separator: 0).map { root + "/" + String(decoding: $0, as: UTF8.self) }
     }
 
+    /// One name for a file, as an agent may have reached its folder through a link, such as /tmp for /private/tmp.
+    static func real(_ p: String) -> String {
+        URL(fileURLWithPath: (p as NSString).deletingLastPathComponent).resolvingSymlinksInPath().path + "/" + (p as NSString).lastPathComponent
+    }
+    /// The files of `files()` that are not among these.
+    public func files(besides known: some Sequence<String>) -> [String] {
+        let have = Set(known.map(Self.real))
+        return files().filter { !have.contains(Self.real($0)) }
+    }
+
     /// Files that differ from `base`, in commits made since and in work not committed yet.
     public func files() -> [String] {
         var out = base.map { list(["diff-tree", "-r", "-z", "--name-only", "--no-renames", $0, "HEAD"]) } ?? []
@@ -110,9 +120,7 @@ public struct GitWork: Sendable {
 
     /// Lines added and removed since `base`, in the usual form without its heading. Nil if there is no difference.
     public func diff(_ path: String) -> String? {
-        // The agent may have named the file through a link, such as /tmp for /private/tmp.
-        func real(_ p: String) -> String { URL(fileURLWithPath: (p as NSString).deletingLastPathComponent).resolvingSymlinksInPath().path + "/" + (p as NSString).lastPathComponent }
-        let top = URL(fileURLWithPath: root).resolvingSymlinksInPath().path + "/", file = real(path)
+        let top = URL(fileURLWithPath: root).resolvingSymlinksInPath().path + "/", file = Self.real(path)
         guard file.hasPrefix(top) else { return nil }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("agentmon-diff-\(UUID().uuidString)")
         guard (try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil else { return nil }

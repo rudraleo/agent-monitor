@@ -7,6 +7,7 @@ struct SessionFiles: View {
     let session: SessionRow
     @State private var files: [ChangedFile]?
     @State private var git: GitWork?
+    @State private var looked: Look?
     @State private var selected: String?
     @State private var showsCalls = false
 
@@ -62,18 +63,33 @@ struct SessionFiles: View {
         .task(id: ReloadKey(input: session.id, revision: model.revision)) {
             let s = session
             let found = await model.query { try $0.changedFiles(s) } ?? []
-            let (g, all) = await offMain { () -> (GitWork?, [ChangedFile]) in
-                // A copied conversation names folders of the other computer.
-                guard s.machine.isEmpty, !s.cwd.isEmpty, let g = GitWork(folder: s.cwd, since: s.started) else { return (nil, found) }
-                let known = Set(found.map(\.path))
-                // What git sees is only this session's doing while it is the one at work, or right after.
-                let fresh = s.status != .ended ? g.files().filter { !known.contains($0) }.prefix(500) : []
-                return (g, found + fresh.map { ChangedFile(path: $0) })
-            }
             guard !Task.isCancelled else { return }
-            (git, files) = (g, all)
-            if !all.contains(where: { $0.id == selected }) { selected = all.first?.id }
+            // The history changes every few seconds while an agent works; asking git that often would load a large project.
+            if let looked, looked.session == s.id {
+                show(found + looked.fresh.filter { f in !found.contains { $0.path == f.path } })
+                let wait = 15 - looked.at.timeIntervalSinceNow.magnitude
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                guard !Task.isCancelled else { return }
+            }
+            looked = Look(session: s.id, at: .now, fresh: looked?.session == s.id ? looked!.fresh : [])
+            let (g, fresh) = await offMain { () -> (GitWork?, [ChangedFile]) in
+                // A copied conversation names folders of the other computer.
+                guard s.machine.isEmpty, !s.cwd.isEmpty, let g = GitWork(folder: s.cwd, since: s.started) else { return (nil, []) }
+                // What git sees is only this session's doing while it is the one at work, or right after.
+                return (g, s.status != .ended ? g.files(besides: found.map(\.path)).prefix(500).map { ChangedFile(path: $0) } : [])
+            }
+            // Kept even if a newer round has begun, which then shows it.
+            guard looked?.session == s.id else { return }
+            git = g
+            looked?.fresh = fresh
+            show(found + fresh)
         }
+    }
+
+    private struct Look { let session: String, at: Date; var fresh: [ChangedFile] }
+    private func show(_ all: [ChangedFile]) {
+        files = all
+        if !all.contains(where: { $0.id == selected }) { selected = all.first?.id }
     }
 
     private var note: String {
@@ -92,6 +108,7 @@ private struct DiffView: View {
     let git: GitWork
     let path: String
     @State private var lines: [Substring]?
+    @State private var compared = Date.distantPast
 
     var body: some View {
         Group {
@@ -114,9 +131,13 @@ private struct DiffView: View {
             }
         }
         .task(id: model.revision) {
+            let wait = 5 + compared.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return }
+            compared = .now
             let (g, p) = (git, path)
             let d = await offMain { g.diff(p) ?? "" }
-            if !Task.isCancelled { lines = Array(d.split(separator: "\n", omittingEmptySubsequences: false).prefix(20_000)).trimmed }
+            lines = Array(d.split(separator: "\n", omittingEmptySubsequences: false).prefix(20_000)).trimmed
         }
     }
 }

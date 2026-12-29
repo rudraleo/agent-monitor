@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 
@@ -8,6 +9,9 @@ public final class Archive: @unchecked Sendable {
     private let url: URL
     private let queue: DatabaseQueue
     private var hidden = false, lastHidden: Int64 = 0
+    /// Set only through `unlock` and `encrypt`, inside the queue, so it always fits what is saved.
+    private var key: SymmetricKey?
+    private static let mark = Data("AGM1".utf8), known = Data("Agent Monitor".utf8)
 
     init(url: URL, readonly: Bool = false) throws {
         self.url = url
@@ -21,6 +25,8 @@ public final class Archive: @unchecked Sendable {
             try $0.execute(sql: "CREATE TABLE IF NOT EXISTS bodies(event INTEGER PRIMARY KEY, ts REAL NOT NULL, input BLOB, output BLOB)")
             // The words of each body, for searching. It is kept here so it goes when the copies do.
             try $0.execute(sql: "CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(input, output, content='', contentless_delete=1, tokenize='unicode61')")
+            // One row while the copies are encrypted, to tell the right key from a wrong one.
+            try $0.execute(sql: "CREATE TABLE IF NOT EXISTS lock(id INTEGER PRIMARY KEY CHECK (id = 1), sample BLOB NOT NULL)")
             // Whatever is saved from now on has its secrets hidden already.
             if try Int.fetchOne($0, sql: "SELECT EXISTS(SELECT 1 FROM bodies)") == 0 { try $0.execute(sql: "PRAGMA user_version = 1") }
         }
@@ -35,14 +41,70 @@ public final class Archive: @unchecked Sendable {
         var input: String?, output: String?
     }
 
+    // MARK: Encryption
+
+    private static func sample(_ db: Database) throws -> Data? {
+        guard try db.tableExists("lock") else { return nil }
+        return try Data.fetchOne(db, sql: "SELECT sample FROM lock")
+    }
+    public var isEncrypted: Bool { ((try? queue.read(Self.sample)) ?? nil) != nil }
+    /// Encrypted, and the key was not given. Nothing can be read or saved.
+    public var isLocked: Bool { (try? queue.read { try key == nil && Self.sample($0) != nil }) ?? true }
+
+    /// Returns false if this is not the key the copies were encrypted with.
+    @discardableResult func unlock(_ k: SymmetricKey) throws -> Bool {
+        try queue.write { db in
+            guard let s = try Self.sample(db) else { return true }
+            guard let box = try? AES.GCM.SealedBox(combined: s), (try? AES.GCM.open(box, using: k)) == Self.known else { return false }
+            key = k
+            return true
+        }
+    }
+
+    /// Encrypts every copy with this key, or with nil makes them plain again. All of them change, or none.
+    /// The word index would give the text away, so there is none while the copies are encrypted.
+    func encrypt(_ new: SymmetricKey?) throws {
+        guard !isLocked else { throw ToolError("The saved conversations are locked: their key is not in this Mac's Keychain.") }
+        let old = key
+        do {
+            try queue.write { db in
+                try db.execute(sql: "INSERT INTO words(words) VALUES('delete-all')")
+                var last: Int64 = 0
+                while let end = try autoreleasepool(invoking: { () -> Int64? in
+                    let rows = try Row.fetchAll(db, sql: "SELECT event, input, output FROM bodies WHERE event > ? ORDER BY event LIMIT 200", arguments: [last])
+                    for r in rows {
+                        let packed: [Data?] = [r["input"], r["output"]]
+                        key = old
+                        let text = packed.map(unpack)
+                        guard zip(packed, text).allSatisfy({ ($0 == nil) == ($1 == nil) }) else { throw ToolError("A saved conversation could not be read, so nothing was changed.") }
+                        key = new
+                        try db.execute(sql: "UPDATE bodies SET input = ?, output = ? WHERE event = ?",
+                                       arguments: [try text[0].map { try pack($0) }, try text[1].map { try pack($0) }, r["event"] as Int64])
+                        if new == nil { try Self.index(r["event"], text[0], text[1], db) }
+                    }
+                    return rows.last?["event"]
+                }) { last = end }
+                try db.execute(sql: "DELETE FROM lock")
+                if let new { try db.execute(sql: "INSERT INTO lock VALUES (1, ?)", arguments: [try AES.GCM.seal(Self.known, using: new).combined!]) }
+                key = new
+            }
+        } catch {
+            try? queue.write { _ in key = old }
+            throw error
+        }
+        // Takes the plain text out of the pages that are no longer used.
+        try queue.vacuum()
+    }
+
     func save(_ bodies: [Body]) throws {
         try queue.write { db in
+            guard try key != nil || Self.sample(db) == nil else { throw ToolError("The saved conversations are locked.") }
             for var b in bodies {
                 (b.input, b.output) = (b.input.map(Redact.text), b.output.map(Redact.text))
                 try db.execute(
                     sql: "INSERT OR REPLACE INTO bodies VALUES (?,?,?,?)",
-                    arguments: [b.event, b.ts, try b.input.map(Self.pack), try b.output.map(Self.pack)])
-                try Self.index(b.event, b.input, b.output, db)
+                    arguments: [b.event, b.ts, try b.input.map { try pack($0) }, try b.output.map { try pack($0) }])
+                if key == nil { try Self.index(b.event, b.input, b.output, db) }
             }
         }
     }
@@ -53,17 +115,17 @@ public final class Archive: @unchecked Sendable {
 
     /// Hides secrets in copies saved before that was done. Returns how many it looked at; none once all are done.
     func hideSecrets(limit: Int) throws -> Int {
-        guard !hidden else { return 0 }
+        guard !hidden, !isLocked else { return 0 }
         return try queue.write { db in
             hidden = try Int.fetchOne(db, sql: "PRAGMA user_version") ?? 0 >= 1
             guard !hidden else { return 0 }
             let rows = try Row.fetchAll(db, sql: "SELECT event, input, output FROM bodies WHERE event > ? ORDER BY event LIMIT ?", arguments: [lastHidden, limit])
             for r in rows {
                 try autoreleasepool {
-                    let old = (Self.unpack(r["input"]), Self.unpack(r["output"])), new = (old.0.map(Redact.text), old.1.map(Redact.text)), id: Int64 = r["event"]
+                    let old = (unpack(r["input"]), unpack(r["output"])), new = (old.0.map(Redact.text), old.1.map(Redact.text)), id: Int64 = r["event"]
                     guard old.0 != new.0 || old.1 != new.1 else { return }
-                    try db.execute(sql: "UPDATE bodies SET input = ?, output = ? WHERE event = ?", arguments: [try new.0.map(Self.pack), try new.1.map(Self.pack), id])
-                    try Self.index(id, new.0, new.1, db)
+                    try db.execute(sql: "UPDATE bodies SET input = ?, output = ? WHERE event = ?", arguments: [try new.0.map { try pack($0) }, try new.1.map { try pack($0) }, id])
+                    if key == nil { try Self.index(id, new.0, new.1, db) }
                 }
             }
             if let end = rows.last { lastHidden = end["event"] } else { try db.execute(sql: "PRAGMA user_version = 1"); hidden = true }
@@ -74,9 +136,10 @@ public final class Archive: @unchecked Sendable {
     /// Adds copies saved before searching existed. Returns how many it added.
     func indexMissing(limit: Int) throws -> Int {
         try queue.write { db in
+            guard try Self.sample(db) == nil else { return 0 }
             let rows = try Row.fetchAll(db, sql: "SELECT event, input, output FROM bodies WHERE event NOT IN (SELECT rowid FROM words) ORDER BY event LIMIT ?", arguments: [limit])
             for r in rows {
-                try autoreleasepool { try Self.index(r["event"], Self.unpack(r["input"]), Self.unpack(r["output"]), db) }
+                try autoreleasepool { try Self.index(r["event"], unpack(r["input"]), unpack(r["output"]), db) }
             }
             return rows.count
         }
@@ -84,6 +147,7 @@ public final class Archive: @unchecked Sendable {
 
     /// The newest events whose full text has these words in this order; the last may be unfinished.
     func find(_ text: String, limit: Int = 5000) -> [(event: Int64, ts: Double)] {
+        if isEncrypted { return scan(text, limit: limit) }
         // In quotes, nothing typed is taken for a search operator.
         let phrase = "\"" + text.replacingOccurrences(of: "\0", with: " ").replacingOccurrences(of: "\"", with: "\"\"") + "\"*"
         return (try? queue.read { db in
@@ -92,10 +156,28 @@ public final class Archive: @unchecked Sendable {
         }) ?? []
     }
 
+    /// Reads every copy, newest first. Slower than the index, which encrypted copies can't have.
+    private func scan(_ text: String, limit: Int) -> [(event: Int64, ts: Double)] {
+        (try? queue.read { db in
+            guard key != nil, !text.isEmpty else { return [] }
+            var found: [(event: Int64, ts: Double)] = []
+            let rows = try Row.fetchCursor(db, sql: "SELECT event, ts, input, output FROM bodies ORDER BY event DESC")
+            while found.count < limit, let r = try rows.next() {
+                autoreleasepool {
+                    for d in [r["input"], r["output"]] as [Data?] where unpack(d)?.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+                        found.append((r["event"], r["ts"]))
+                        break
+                    }
+                }
+            }
+            return found
+        }) ?? []
+    }
+
     func body(event: Int64, ts: Double) -> Body? {
         try? queue.read { db in
             try Row.fetchOne(db, sql: "SELECT input, output FROM bodies WHERE event = ? AND ts = ?", arguments: [event, ts]).map {
-                Body(event: event, ts: ts, input: Self.unpack($0["input"]), output: Self.unpack($0["output"]))
+                Body(event: event, ts: ts, input: unpack($0["input"]), output: unpack($0["output"]))
             }
         }
     }
@@ -112,6 +194,8 @@ public final class Archive: @unchecked Sendable {
     func removeAll() throws {
         try queue.write {
             try $0.execute(sql: "DELETE FROM bodies")
+            // With the key lost, this is the way to start again.
+            if key == nil { try $0.execute(sql: "DELETE FROM lock") }
             try $0.execute(sql: "INSERT INTO words(words) VALUES('delete-all')")
         }
         try queue.vacuum()
@@ -119,13 +203,21 @@ public final class Archive: @unchecked Sendable {
 
     /// For tests: as if the copies were saved before searching existed.
     func forgetSecrets() throws { try queue.write { try $0.execute(sql: "PRAGMA user_version = 0") }; (hidden, lastHidden) = (false, 0) }
+    func spoil(event: Int64) throws { try queue.write { try $0.execute(sql: "UPDATE bodies SET input = x'00' WHERE event = ?", arguments: [event]) } }
     func forgetWords() throws { try queue.write { try $0.execute(sql: "INSERT INTO words(words) VALUES('delete-all')") } }
 
-    private static func pack(_ s: String) throws -> Data {
-        try (Data(s.utf8) as NSData).compressed(using: .lzfse) as Data
+    private func pack(_ s: String) throws -> Data {
+        let small = try (Data(s.utf8) as NSData).compressed(using: .lzfse) as Data
+        guard let key else { return small }
+        return Self.mark + (try AES.GCM.seal(small, using: key).combined!)
     }
-    private static func unpack(_ d: Data?) -> String? {
-        guard let d, let raw = try? (d as NSData).decompressed(using: .lzfse) else { return nil }
+    private func unpack(_ d: Data?) -> String? {
+        guard var d else { return nil }
+        if d.starts(with: Self.mark) {
+            guard let key, let box = try? AES.GCM.SealedBox(combined: d.dropFirst(Self.mark.count)), let open = try? AES.GCM.open(box, using: key) else { return nil }
+            d = open
+        }
+        guard let raw = try? (d as NSData).decompressed(using: .lzfse) else { return nil }
         return String(decoding: raw as Data, as: UTF8.self)
     }
 }
@@ -135,13 +227,22 @@ extension Store {
         archiveLock.withLock { savesFullText = on }
     }
 
+    public var conversationsAreEncrypted: Bool { archive.isEncrypted }
+    /// False if the copies stay locked because this is not their key.
+    public func unlockConversations(_ key: SymmetricKey) throws -> Bool { try archive.unlock(key) }
+    public func encryptConversations(_ key: SymmetricKey?) throws {
+        archiveLock.lock()
+        defer { archiveLock.unlock() }
+        try archive.encrypt(key)
+    }
+
     /// Copies the full text of up to `limit` events that have not been looked at yet, oldest
     /// first as agents delete those first. Returns how many it looked at.
     @discardableResult
     public func saveFullText(limit: Int = 400) throws -> Int {
         archiveLock.lock()
         defer { archiveLock.unlock() }
-        guard savesFullText else { return 0 }
+        guard savesFullText, !archive.isLocked else { return 0 }
         let rows = try pool.read {
             try Row.fetchAll($0, sql: """
                 SELECT e.*, '' AS stitle, 'claudeCode' AS client,
@@ -154,17 +255,21 @@ extension Store {
             return n > 0 ? n : try archive.indexMissing(limit: limit)
         }
         // A fork's copied rows are read from the original's saved text.
-        let bodies: [Archive.Body] = rows.compactMap { r in
+        // Saved a few megabytes at a time, as one text can be large.
+        var bodies: [Archive.Body] = [], held = 0
+        for r in rows {
             let e = r.row
             let long = (input: Writer.isClipped(e.preview), output: Writer.isClipped(e.result))
-            guard !r.shared, long.input || long.output else { return nil }
-            return autoreleasepool {
+            guard !r.shared, long.input || long.output else { continue }
+            autoreleasepool {
                 let full = EventDetail.load(e)
                 let input = long.input && full.input != e.preview ? full.input : nil
                 let output = long.output && full.output != e.result ? full.output : nil
-                guard input != nil || output != nil else { return nil }
-                return Archive.Body(event: e.id, ts: e.ts.timeIntervalSince1970, input: input, output: output)
+                guard input != nil || output != nil else { return }
+                bodies.append(Archive.Body(event: e.id, ts: e.ts.timeIntervalSince1970, input: input, output: output))
+                held += (input?.utf8.count ?? 0) + (output?.utf8.count ?? 0)
             }
+            if held > 4 << 20 { try archive.save(bodies); (bodies, held) = ([], 0) }
         }
         if !bodies.isEmpty { try archive.save(bodies) }
         try pool.write { db in
@@ -177,7 +282,7 @@ extension Store {
     func keep(_ bodies: [Archive.Body]) throws {
         archiveLock.lock()
         defer { archiveLock.unlock() }
-        guard savesFullText else { return }
+        guard savesFullText, !archive.isLocked else { return }
         // A call's result can come long after its arguments, which are then already saved.
         try archive.save(bodies.map { b in
             guard b.input == nil || b.output == nil, let old = archive.body(event: b.event, ts: b.ts) else { return b }
