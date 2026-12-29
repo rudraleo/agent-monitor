@@ -83,6 +83,7 @@ struct PriceSheet: View {
 }
 
 struct ConnectPage: View {
+    @Environment(AppModel.self) private var model
     @State private var includesText = false
     @State private var results: [AgentClient: (text: String, isProblem: Bool)] = [:]
     @State private var busy: AgentClient?
@@ -97,7 +98,7 @@ struct ConnectPage: View {
                     Text("Include conversations")
                     Text("Lets the agent search and read prompts, replies, commands and session names from all your projects. What it reads goes to its AI provider.")
                 }
-                ForEach(clients) { c in
+                ForEach(clients.filter(model.detected.contains)) { c in
                     LabeledContent {
                         Button("Add") { add(c) }.disabled(busy != nil)
                     } label: {

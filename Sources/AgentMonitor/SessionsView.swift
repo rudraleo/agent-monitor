@@ -19,7 +19,9 @@ struct SessionsView: View {
             && (search.isEmpty || [s.title, s.cwd, s.branch, s.model, s.nativeID].contains { $0.localizedCaseInsensitiveContains(search) })
     }
 
-    @ViewBuilder var body: some View {
+    var body: some View { content.orNothingYet(model.sessions.isEmpty) }
+
+    @ViewBuilder private var content: some View {
         if nav.showsBoard {
             VStack(spacing: 12) {
                 HStack {

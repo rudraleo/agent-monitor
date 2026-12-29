@@ -42,12 +42,14 @@ struct Writer {
         callID: String? = nil, status: String = "", durationMS: Int? = nil, line: LineScanner.Line
     ) throws {
         // The same call can be announced twice; keep the first row and fill in its text.
-        // A forked session starts with a copy of its parent's rows, timestamps included.
+        // A forked session starts with a copy of its parent's rows, timestamps included. The parent's call may
+        // since have been given a later start, so calls are matched by id. Short ids are only unique in one session.
         try db.cachedStatement(
             sql: """
                 INSERT INTO events(session, agent, ts, kind, tool, call_id, title, preview, status, duration_ms, path, off, len, copied)
                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,
-                  EXISTS(SELECT 1 FROM events WHERE ts = ?3 AND kind = ?4 AND call_id IS ?6 AND session != ?1))
+                  EXISTS(SELECT 1 FROM events WHERE ts = ?3 AND kind = ?4 AND call_id IS ?6 AND session != ?1)
+                  OR (length(?6) >= 16 AND EXISTS(SELECT 1 FROM events WHERE kind = 'tool' AND call_id = ?6 AND tool = ?5 AND session != ?1 AND copied = 0)))
                 ON CONFLICT(session, call_id) WHERE call_id IS NOT NULL DO UPDATE SET
                   title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END,
                   preview = CASE WHEN length(excluded.preview) > length(preview) THEN excluded.preview ELSE preview END,

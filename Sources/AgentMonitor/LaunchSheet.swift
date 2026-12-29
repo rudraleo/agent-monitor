@@ -24,7 +24,8 @@ struct LaunchSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Start an agent").font(.title3.weight(.semibold))
             Form {
-                Picker("Agent", selection: $client) { ForEach(AgentLaunch.clients.filter { AgentLaunch.isInstalled($0) }) { Text($0.name).tag($0) } }
+                let installed = AgentLaunch.clients.filter { AgentLaunch.isInstalled($0) }
+                if installed.isEmpty { LabeledContent("Agent") { Text("None of the agents this can start was found.").foregroundStyle(.secondary) } } else { Picker("Agent", selection: $client) { ForEach(installed) { Text($0.name).tag($0) } } }
                 TextField("Model", text: $chosenModel, prompt: Text(modelHint))
                 Picker("Effort", selection: $effort) {
                     Text("Default").tag("")

@@ -11,6 +11,7 @@ LINK=(-Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker "$SDK")
 STARTED="$(date +%s)"
 swift build -c release --product AgentMonitor "${LINK[@]}"
 swift build -c release --product agentmon "${LINK[@]}"
+swift build -c release --product AgentMonitorWidget "${LINK[@]}"
 BIN="$(swift build -c release --show-bin-path)"
 APP="build/Agent Monitor.app"
 rm -rf "$APP"
@@ -21,6 +22,7 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # Settings > Updates uses these to see when the source is newer than the app.
 plutil -insert AMSourceFolder -string "$PWD" "$APP/Contents/Info.plist"
 plutil -insert AMBuilt -integer "$STARTED" "$APP/Contents/Info.plist"
+Scripts/extras.sh "$APP" "$BIN" -
 codesign --force --sign - "$APP/Contents/MacOS/agentmon"
 codesign --force --sign - "$APP"
 echo "Built $APP"

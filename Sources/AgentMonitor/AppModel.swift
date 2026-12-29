@@ -1,5 +1,7 @@
 import AgentMonitorCore
+import AgentMonitorGlance
 import SwiftUI
+import WidgetKit
 
 /// Owns the background work. Indexing and sampling run on their own queues;
 /// views read the published values and query the store for anything deeper.
@@ -7,6 +9,7 @@ import SwiftUI
     private(set) var sessions: [SessionRow] = []
     private(set) var processes: [AgentProcess] = []
     private(set) var today = Store.Totals()
+    @ObservationIgnored private var glance = Glance()
     private(set) var todayBilling = BillingSplit()
     private(set) var account: ClaudeAccount?
     /// The last hour, one point every ten seconds.
@@ -166,6 +169,10 @@ import SwiftUI
     }
     private(set) var hooksOn: Set<AgentClient> = []
     private(set) var agentsPresent: Set<AgentClient> = []
+    /// Agents with something on this Mac: their files, their app, a session or a process.
+    private(set) var detected: Set<AgentClient> = []
+    /// Nothing to show yet, on any page.
+    var isEmpty: Bool { sessions.isEmpty && processes.isEmpty }
     private(set) var hooksChecked = false
     private(set) var readsLimits = false
     private(set) var limits: [PlanLimit] = []
@@ -193,6 +200,8 @@ import SwiftUI
         }
         if on != hooksOn { hooksOn = on }
         if present != agentsPresent { agentsPresent = present }
+        let found = await offMain { Presence.found(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }.union(sessions.map(\.client)).union(processes.map(\.client))
+        if found != detected { detected = found }
         let reads = await offMain { Self.hookSetup.readsLimits }
         if reads != readsLimits { readsLimits = reads }
         if !hooksChecked { hooksChecked = true }
@@ -473,6 +482,7 @@ import SwiftUI
             if let f = result.5 { failures = f }
             if let l = result.6 { loops = l }
             if count { await countBudgets() }
+            writeGlance()
             if result.4 {
                 self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
                 historyChanged()
@@ -506,6 +516,24 @@ import SwiftUI
                 }
             }
         }
+    }
+
+    /// Tells the widget and Shortcuts, when something changed and at least once a minute.
+    private func writeGlance() {
+        guard !Self.isTestRun else { return }
+        let g = currentGlance
+        let changed = !g.isSame(as: glance)
+        guard changed || g.at.timeIntervalSince(glance.at) > 60 else { return }
+        glance = g
+        do { try g.write() } catch { return }
+        if changed { WidgetCenter.shared.reloadAllTimelines() }
+    }
+    var currentGlance: Glance {
+        var g = Glance()
+        let waits = sessions.filter { $0.status == .needsYou || $0.status == .idle }.sorted { ($0.status == .needsYou ? 0 : 1, $1.last) < ($1.status == .needsYou ? 0 : 1, $0.last) }
+        (g.at, g.working, g.costToday, g.chargesToday, g.tokensToday) = (.now, working, today.cost, todayBilling.api, today.tokens)
+        g.waiting = waits.prefix(50).map { Glance.Item(title: String($0.title.prefix(200)), project: $0.project, agent: $0.client.name, asks: $0.status == .needsYou) }
+        return g
     }
 
     /// Runs a store query off the main thread; nil on failure.

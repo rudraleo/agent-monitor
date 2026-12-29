@@ -74,7 +74,7 @@ struct BudgetSheet: View {
                 }
                 Picker("Agent", selection: $budget.client) {
                     Text("Every agent").tag(AgentClient?.none)
-                    ForEach(AgentClient.allCases) { Text($0.name).tag(Optional($0)) }
+                    ForEach(AgentClient.allCases.filter { model.detected.contains($0) || budget.client == $0 }) { Text($0.name).tag(Optional($0)) }
                 }
                 Toggle(isOn: $budget.countsPlan) {
                     Text("Include plan usage")

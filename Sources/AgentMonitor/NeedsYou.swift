@@ -71,13 +71,13 @@ struct HooksSection: View {
     @State private var limitsProblem: String?
     var body: some View {
         Section {
-            ForEach(HookSetup.clients) { c in
+            ForEach(HookSetup.clients.filter(model.agentsPresent.contains)) { c in
                 Toggle(isOn: Binding(get: { model.hooksOn.contains(c) }, set: { on in Task { problems[c] = await model.setHook(c, on: on) } })) {
                     Text(c.name)
                     if let p = problems[c] { Text(p).foregroundStyle(Palette.critical) } else if let n = note(c) { Text(n) }
                 }
-                .disabled(!model.agentsPresent.contains(c))
             }
+            if model.agentsPresent.isEmpty { Text("No agent that can report this was found on this Mac.").foregroundStyle(.secondary) }
             if model.agentsPresent.contains(.claudeCode) {
                 Toggle(isOn: Binding(get: { model.readsLimits }, set: { on in Task { limitsProblem = await model.setReadsLimits(on) } })) {
                     Text("Claude plan limits")
@@ -91,8 +91,7 @@ struct HooksSection: View {
         .task { await model.checkHooks() }
     }
     private func note(_ c: AgentClient) -> String? {
-        guard model.agentsPresent.contains(c) else { return "Not used on this Mac" }
-        return switch c {
+        switch c {
         case .grokCLI: "Also reports when a turn starts and ends. Works in folders you trust in Grok."
         case .codex: "Also reports when a turn starts and ends. Codex asks you to approve it first: type /hooks there."
         default: nil

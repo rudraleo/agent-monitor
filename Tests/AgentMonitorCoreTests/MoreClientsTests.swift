@@ -238,6 +238,8 @@ import Testing
     @Test func scriptsAreRecognised() {
         #expect(ProcessSampler.client(script: "/opt/homebrew/bin/gemini") == .geminiCLI)
         #expect(ProcessSampler.client(script: "/x/node_modules/@github/copilot/index.js") == .copilotCLI)
+        // As IntelliJ runs it.
+        #expect(ProcessSampler.client(path: "/c/node_modules/@xai-official/grok/bin/grok-native", comm: "grok-native") == .grokCLI)
         #expect(ProcessSampler.client(script: "/w/gemini/server.js") == nil && ProcessSampler.client(script: "") == nil)
     }
 

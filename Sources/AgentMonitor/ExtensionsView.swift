@@ -51,11 +51,11 @@ struct ExtensionsView: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        CardLabel(text: "Agents").padding(.leading, 10).padding(.bottom, 4)
-                        ForEach(ExtensionInventory.clients) { c in
+                        if !x.clients.isEmpty { CardLabel(text: "Agents").padding(.leading, 10).padding(.bottom, 4) }
+                        ForEach(x.clients) { c in
                             row(.agent(c), c.name, count: x.items[c].map { $0.filter { $0.kind != .setting }.count }) { Image(systemName: c.symbol).foregroundStyle(c.tint) }
                         }
-                        CardLabel(text: "Marketplaces").padding(.leading, 10).padding(.top, 18).padding(.bottom, 4)
+                        if !x.marketplaces.isEmpty { CardLabel(text: "Marketplaces").padding(.leading, 10).padding(.top, 18).padding(.bottom, 4) }
                         ForEach(x.marketplaces) { m in
                             row(.marketplace(m.id), m.name, count: x.catalogs[m.id]?.plugins.count) { Image(systemName: "storefront").foregroundStyle(.secondary) }
                                 .help(m.shortAddress)
@@ -71,7 +71,7 @@ struct ExtensionsView: View {
             VStack(spacing: 0) {
                 if x.busy != nil || x.notice != nil { status }
                 switch x.selection {
-                case .agent(let c): AgentExtensionsView(client: c).id(c)
+                case .agent(let c): if x.clients.contains(c) { AgentExtensionsView(client: c).id(c) } else { NothingYet(text: "None of the agents whose setup can be shown was found on this Mac.") }
                 case .marketplace(let id):
                     if let m = x.marketplaces.first(where: { $0.id == id }) { MarketplaceView(market: m).id(id) } else { Spacer() }
                 }
@@ -266,7 +266,7 @@ private struct ExtensionRow: View {
             if item.actions.contains(.update) { Button("Update") { Task { await x.update(item) } } }
             if item.actions.contains(.copy) {
                 Menu("Copy to") {
-                    ForEach(ExtensionInventory.clients.filter { $0 != item.client && AgentTools.canCopy(item.kind, to: $0) }) { c in
+                    ForEach(x.clients.filter { $0 != item.client && AgentTools.canCopy(item.kind, to: $0) }) { c in
                         Button(c.name) { Task { await x.copy(item, to: c) } }
                             .disabled((x.items[c] ?? []).contains { $0.kind == item.kind && $0.key == item.key && $0.isManaged })
                     }
@@ -501,7 +501,7 @@ struct AddServerSheet: View {
             error = nil
             do {
                 let s = try MCPServer(name: name, typed: command, values: values)
-                if await x.add(s, to: ExtensionInventory.clients.filter(chosen.contains)) { dismiss() } else { error = x.notice?.text }
+                if await x.add(s, to: x.clients.filter(chosen.contains)) { dismiss() } else { error = x.notice?.text }
             } catch { self.error = error.localizedDescription }
         }) {
             Form {
@@ -511,7 +511,7 @@ struct AddServerSheet: View {
             }
             Text("One \(isWeb ? "header" : "variable") on each line. Values are saved in the agent's own settings file as plain text, which is how these agents store them.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            AgentChoices(clients: ExtensionInventory.clients, chosen: $chosen)
+            AgentChoices(clients: x.clients, chosen: $chosen)
         }
         .onAppear { chosen = [first] }
     }

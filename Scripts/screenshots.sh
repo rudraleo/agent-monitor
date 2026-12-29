@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Makes pictures of the app from invented data, in the folder given. Nothing from this Mac's agents is read.
-#   Scripts/screenshots.sh <new folder> [light|dark]
+#   Scripts/screenshots.sh <new folder> [light|dark] [all|one|none]
+# The last says how many agents to invent, to see the app where only some are used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:?Give a folder for the pictures}"
@@ -21,7 +22,14 @@ export AGENTMON_DB="$WORK/history.sqlite" AGENTMON_DEMO="$WORK/processes.json" A
 [ "${2:-light}" = "light" ] || export AGENTMON_DARK=1
 # The app makes the empty history, which is then filled.
 swift run -c release --scratch-path .build/tests agentmon status > /dev/null
-python3 Scripts/demo-data.py "$WORK/home" "$AGENTMON_DB" "$AGENTMON_DEMO"
+case "${3:-all}" in
+  none) echo '[]' > "$AGENTMON_DEMO" ;;
+  *) python3 Scripts/demo-data.py "$WORK/home" "$AGENTMON_DB" "$AGENTMON_DEMO" ;;
+esac
+if [ "${3:-all}" = "one" ]; then
+  for t in events usage agents; do sqlite3 "$AGENTMON_DB" "DELETE FROM $t WHERE session NOT LIKE 'claudeCode:%'"; done
+  sqlite3 "$AGENTMON_DB" "DELETE FROM sessions WHERE client != 'claudeCode'; DELETE FROM samples WHERE key LIKE 'client:%' AND key != 'client:claudeCode'; DELETE FROM alerts;"
+fi
 export AGENTMON_SESSION="$(sqlite3 "$AGENTMON_DB" "SELECT id FROM sessions WHERE client = 'claudeCode' ORDER BY context_tokens DESC LIMIT 1")"
 AGENTMON_SNAPSHOT="$OUT" AGENTMON_SIZE="${AGENTMON_SIZE:-1500x1000}" "$APP/Contents/MacOS/AgentMonitor"
 # A picture drawn this way leaves the chosen tab blank, so the title bar is cut off the window pictures.

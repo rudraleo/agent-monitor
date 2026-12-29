@@ -203,6 +203,15 @@ public final class Store: @unchecked Sendable {
                 if new != old { try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [new, r["id"] as String]) }
             }
         }
+        m.registerMigration("v12") { db in
+            // Calls a fork copied, which were missed when the original's start had moved.
+            try db.execute(sql: """
+                CREATE INDEX events_copies ON events(call_id) WHERE kind = 'tool';
+                UPDATE events SET copied = 1 WHERE kind = 'tool' AND copied = 0 AND length(call_id) >= 16 AND EXISTS(
+                  SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool
+                    AND o.session != events.session AND o.copied = 0 AND o.id < events.id);
+                """)
+        }
         return m
     }
 

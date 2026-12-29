@@ -107,6 +107,9 @@ public final class ProcessSampler: @unchecked Sendable {
         return result
     }
 
+    /// For tests: the memory counted for each of these processes.
+    func readings(_ pids: [Int32]) -> [Int32: UInt64] { Dictionary(uniqueKeysWithValues: pids.compactMap { p in read(p).map { (p, $0.memory) } }) }
+
     private func read(_ pid: pid_t) -> Info? {
         var t = proc_taskallinfo()
         let size = Int32(MemoryLayout<proc_taskallinfo>.size)
@@ -153,6 +156,9 @@ public final class ProcessSampler: @unchecked Sendable {
     static func client(script: String) -> AgentClient? {
         if script.contains("/@google/gemini-cli/") { return .geminiCLI }
         if script.contains("/@github/copilot/") { return .copilotCLI }
+        if script.contains("/@anthropic-ai/claude-code/") { return .claudeCode }
+        if script.contains("/@openai/codex/") { return .codex }
+        if script.contains("/@xai-official/grok/") { return .grokCLI }
         return switch (script as NSString).lastPathComponent {
         case "gemini": .geminiCLI
         case "copilot": .copilotCLI
@@ -171,7 +177,7 @@ public final class ProcessSampler: @unchecked Sendable {
         if path.contains("/Claude.app/") { return .claudeDesktop }
         if path.contains("/Grok Bot") || path.contains("/.grokbot/") { return .grokBot }
         if path.contains("/Grok Build.app/") || path.contains("/Cursor.app/") { return .grokDesktop }
-        if last == "grok" || comm == "grok" || comm == "grok-agents" { return .grokCLI }
+        if last == "grok" || last == "grok-native" || comm == "grok" || comm == "grok-agents" { return .grokCLI }
         if path.contains("/Antigravity.app/") || last == "agy" || last == "antigravity" { return .antigravity }
         if last == "codex" || comm == "codex" { return .codex }
         if last == "opencode" { return .openCode }

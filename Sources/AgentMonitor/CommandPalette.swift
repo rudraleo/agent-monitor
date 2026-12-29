@@ -43,7 +43,7 @@ struct CommandPalette: View {
                 symbol: s.client.symbol, tint: s.client.tint, group: "Sessions") { nav.open(session: s.id) }
         }
         if trimmed.isEmpty { return Array(sessionItems.prefix(5)) + pages + actions }
-        let setups = ExtensionInventory.clients.map { c in
+        let setups = extensions.clients.map { c in
             Item(id: "setup:\(c.rawValue)", title: "\(c.name) extensions", detail: "Plugins, skills and MCP servers", symbol: c.symbol, tint: c.tint, group: "Extensions") {
                 extensions.selection = .agent(c); nav.page = .extensions
             }
