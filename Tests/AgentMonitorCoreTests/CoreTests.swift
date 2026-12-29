@@ -164,6 +164,12 @@ private func result(error: Bool = false) -> String {
     let fresh = Live.Registered(pid: 9, sessionID: "s1", status: "busy", started: now.timeIntervalSince1970 + 1)
     let joined = Live.join(sessions: sessions, processes: [p], registry: [fresh], now: now)
     #expect(joined.sessions[0].status == .working && joined.sessions[0].cpu == 1)
+    // Claude Code's background service in the folder of a session that has ended is not that session.
+    var ended = sessions[0], service = p
+    (ended.last, service.cwd, service.started) = (now - 600, ended.cwd, now - 3600)
+    #expect(Live.join(sessions: [ended], processes: [service], registry: [], now: now).sessions[0].pid == 9)
+    let r = Live.join(sessions: [ended], processes: [service], registry: [], hasRegistry: true, now: now).sessions[0]
+    #expect(r.pid == nil && r.status == .ended)
 }
 
 @Test func forkedHistoryIsCountedOnceForTheOriginal() throws {

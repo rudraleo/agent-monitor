@@ -21,7 +21,7 @@ public enum Live {
     public static func join(
         sessions: [SessionRow], processes: [AgentProcess], waiting: Set<String> = [], turns: [String: TurnReport] = [:], now: Date = Date()
     ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
-        var joined = join(sessions: sessions, processes: processes, registry: registry(), turns: turns, now: now)
+        var joined = join(sessions: sessions, processes: processes, registry: registry(), hasRegistry: FileManager.default.fileExists(atPath: home + "/.claude/sessions"), turns: turns, now: now)
         for i in joined.sessions.indices where waiting.contains(joined.sessions[i].id) && joined.sessions[i].status != .ended {
             joined.sessions[i].status = .needsYou
         }
@@ -29,7 +29,7 @@ public enum Live {
     }
 
     static func join(
-        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], turns: [String: TurnReport] = [:], now: Date
+        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], hasRegistry: Bool = false, turns: [String: TurnReport] = [:], now: Date
     ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
         var sessions = sessions
         var owner: [Int32: String] = [:]
@@ -51,6 +51,8 @@ public enum Live {
         // folder, and call it working if its transcript moved in the last 20 seconds.
         // The newest first, so the same process is taken each time.
         for p in roots.sorted(by: { ($0.started, $0.pid) > ($1.started, $1.pid) }) where owner[p.pid] == nil {
+            // Claude Code lists its sessions, so a process of it that isn't listed is something else, such as its background service.
+            if p.client == .claudeCode, hasRegistry { continue }
             guard
                 let i = sessions.indices.first(where: {
                     sessions[$0].client == p.client && sessions[$0].machine.isEmpty && sessions[$0].pid == nil && !sessions[$0].cwd.isEmpty
