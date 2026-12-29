@@ -1,4 +1,5 @@
 import AgentMonitorCore
+import AgentMonitorGlance
 import AppKit
 import SwiftUI
 
@@ -28,12 +29,12 @@ import SwiftUI
         }
         await charts(dir)
         if ProcessInfo.processInfo.environment["AGENTMON_ONLY"] == "charts" { return NSApp.terminate(nil) }
-        await model.showExampleBudgets()
+        if !model.isEmpty { await model.showExampleBudgets() }
         for page in Page.allCases where page != .sessions {
             nav.page = page
             await save(dir, page.rawValue)
         }
-        for c in ExtensionInventory.clients {
+        for c in x.clients {
             x.selection = .agent(c)
             await save(dir, "Extensions-\(c.name)")
         }
@@ -95,6 +96,11 @@ import SwiftUI
         await sheet(dir, "Menu-needs-you", MenuPanel().environment(model).environment(nav))
         await sheet(dir, "Quick-panel", QuickPanelView {}.environment(model).environment(nav))
         await sheet(dir, "Computers", MachinesPage().environment(model).frame(width: 560))
+        await sheet(dir, "Widget", HStack(spacing: 24) {
+            GlanceView(model.currentGlance, rows: 0).padding(16).frame(width: 170, height: 170).card(padding: 0, radius: 22)
+            GlanceView(model.currentGlance, rows: 3).padding(16).frame(width: 364, height: 170).card(padding: 0, radius: 22)
+            GlanceView(nil, rows: 0).padding(16).frame(width: 170, height: 170).card(padding: 0, radius: 22)
+        }.padding(24))
         await sheet(dir, "Deliveries", DeliveriesSheet().environment(model))
         await sheet(dir, "Lions", HStack(spacing: 20) { ForEach(Array([Mood.asleep, .watching, .busy, .wantsYou, .worried, .proud].enumerated()), id: \.offset) { LionView(mood: $1, gaze: Gaze(), still: true).frame(width: 128, height: 120) } }.padding(20))
         await sheet(dir, "Markdown", ScrollView { MarkdownView((try? String(contentsOfFile: ProcessInfo.processInfo.environment["AGENTMON_MARKDOWN"] ?? "", encoding: .utf8)) ?? "").padding(20) }.frame(width: 700, height: 760))

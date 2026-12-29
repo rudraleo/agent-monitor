@@ -33,7 +33,9 @@ struct DashboardView: View {
                     DashboardHeader(range: $range)
                     DashboardCards(range: loaded, tokens: tokens, resources: resources, chartHeight: min(200, 40 + spare))
                     DashboardAgents(columns: wide ? 6 : 3, chartHeight: min(160, 32 + spare))
-                    if wide {
+                    if series.isEmpty, byAgent.isEmpty {
+                        Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80)
+                    } else if wide {
                         HStack(spacing: Self.gap) { flow; usage }
                             .environment(\.panelFills, true)
                             .frame(minHeight: 330, maxHeight: showsActivity ? 420 : .infinity)
@@ -43,18 +45,21 @@ struct DashboardView: View {
                         usage
                     }
                     // A few rows, and more only once the charts are as tall as is useful.
-                    if showsActivity { latest.environment(\.panelFills, true).frame(minHeight: 240, maxHeight: .infinity) }
+                    if showsActivity, !activity.isEmpty { latest.environment(\.panelFills, true).frame(minHeight: 240, maxHeight: .infinity) }
                 }
-                VStack(spacing: Self.gap) {
-                    DashboardSessions()
-                    topTools.environment(\.panelFills, true)
+                if !model.live.isEmpty || !tools.isEmpty {
+                    VStack(spacing: Self.gap) {
+                        if !model.live.isEmpty { DashboardSessions() }
+                        if !tools.isEmpty { topTools.environment(\.panelFills, true) }
+                    }
+                    .frame(width: 330)
                 }
-                .frame(width: 330)
             }
             .frame(minHeight: max(0, viewport.height - 40), alignment: .top)
             .padding(20)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .orNothingYet(model.isEmpty)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
         .task(id: range) { await followResources() }
         .task(id: ReloadKey(input: "\(range)\(showsActivity)\(minute)", revision: model.revision)) {
@@ -111,8 +116,10 @@ struct DashboardView: View {
         }
     }
 
-    private var usage: some View {
-        UsageChartPanel(title: "Usage at API prices, by model", points: series, from: from, bucket: loaded.bucket, metric: .cost) { nav.page = .usage }
+    @ViewBuilder private var usage: some View {
+        if !series.isEmpty {
+            UsageChartPanel(title: "Usage at API prices, by model", points: series, from: from, bucket: loaded.bucket, metric: .cost) { nav.page = .usage }
+        }
     }
 
     @ViewBuilder private var flow: some View {
@@ -208,11 +215,16 @@ private struct DashboardCards: View {
         let working = model.live.filter { $0.status == .working }.count
         let billing = model.todayBilling
         let resources = range == .hour ? model.recent : resources
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DashboardView.gap), count: 4), spacing: DashboardView.gap) {
-            MetricCard(label: "Working", value: "\(working)", detail: "of \(model.live.count) open", tint: Palette.good)
-            MetricCard(label: "Tool calls today", value: model.today.toolCalls.formatted(), detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
-            MetricCard(label: "API charges today", value: Format.cost(billing.api), detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
-            MetricCard(label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices", tint: Palette.magenta)
+        // Nobody signed in to a plan needs to see that it covered nothing.
+        let hasPlan = billing.subscription > 0 || model.account?.isSubscription == true
+        return VStack(spacing: DashboardView.gap) {
+            HStack(spacing: DashboardView.gap) {
+                MetricCard(label: "Working", value: "\(working)", detail: "of \(model.live.count) open", tint: Palette.good)
+                MetricCard(label: "Tool calls today", value: model.today.toolCalls.formatted(), detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
+                MetricCard(label: "API charges today", value: Format.cost(billing.api), detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
+                if hasPlan { MetricCard(label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices", tint: Palette.magenta) }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DashboardView.gap), count: 4), spacing: DashboardView.gap) {
             MetricCard(label: "Tokens", value: Format.tokens(Int(tokens.reduce(0) { $0 + $1.tokens })), detail: range.phrase, tint: Palette.tokens,
                        chart: TrendChart(times: tokens.map(\.start.timeIntervalSince1970), values: tokens.map(\.tokens), measure: .tokens, tint: Palette.tokens, height: chartHeight, bucket: range.bucket))
             MetricCard(label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, now", tint: Palette.cpu,
@@ -221,6 +233,7 @@ private struct DashboardCards: View {
                        chart: TrendChart(samples: resources, \.memory, measure: .memory, tint: Palette.memory, height: chartHeight))
             MetricCard(label: "Power", value: Format.watts(now.watts), detail: "CPU energy, now", tint: Palette.power,
                        chart: TrendChart(samples: resources, \.watts, measure: .power, tint: Palette.power, height: chartHeight))
+            }
         }
     }
 }
@@ -234,13 +247,18 @@ private struct DashboardAgents: View {
     var body: some View {
         // One scale for every tile, so their lines can be compared.
         let peak = model.byClient.values.joined().map(\.cpu).max() ?? 0
-        return Panel("Agents", symbol: "terminal") {
+        // Only those with something to show: running now, or with an open session.
+        let shown = AgentClient.allCases.filter { c in model.processes.contains { $0.client == c } || model.live.contains { $0.client == c } }
+        if !shown.isEmpty { panel(shown, peak) }
+    }
+
+    private func panel(_ shown: [AgentClient], _ peak: Double) -> some View {
+        Panel("Agents", symbol: "terminal") {
             Text("CPU over the last 5 minutes, same scale").font(.caption).foregroundStyle(.secondary)
             DetailsLink { nav.page = .processes }
         } content: {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
-                // Codex takes a place only once it is in use, so six tiles still fit the page.
-                ForEach(AgentClient.allCases.filter { c in c != .codex || model.byClient[c] != nil || model.sessions.contains { $0.client == c } }) { c in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: min(columns, max(shown.count, columns == 3 ? 1 : 3))), spacing: 10) {
+                ForEach(shown) { c in
                     AgentTile(client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
                               samples: model.byClient[c] ?? [], top: max(20, peak * 1.1), chartHeight: chartHeight)
                 }
@@ -299,7 +317,9 @@ struct MenuPanel: View {
             NeedsYouList()
             HStack(spacing: 10) {
                 MetricCard(label: "API today", value: Format.cost(model.todayBilling.api), detail: "", tint: Palette.cost)
-                MetricCard(label: "Plan today", value: Format.cost(model.todayBilling.subscription), tint: Palette.magenta)
+                if model.todayBilling.subscription > 0 || model.account?.isSubscription == true {
+                    MetricCard(label: "Plan today", value: Format.cost(model.todayBilling.subscription), tint: Palette.magenta)
+                }
                 MetricCard(label: "CPU", value: Format.cpu(model.now.cpu), tint: Palette.cpu)
                 MetricCard(label: "Memory", value: Format.bytes(UInt64(model.now.memory)), tint: Palette.memory)
             }

@@ -182,6 +182,26 @@ private func result(error: Bool = false) -> String {
     #expect(try b.events(.tool).count == 1)
 }
 
+/// The original also notes when each call really started, and a fork may leave those lines out.
+@Test func forkedCallIsCountedOnceWhenTheOriginalStartedLater() throws {
+    let b = try Sandbox(), id = "toolu_01AbCdEfGhIjKlMnOp"
+    let long = { (s: String) in s.replacingOccurrences(of: #""t1""#, with: "\"\(id)\"") }
+    let asked = long(assistant("m1", call, output: 5)), back = long(result())
+    #expect(asked.contains(id) && back.contains(id))
+    try b.append(asked + "{\"type\":\"call-started\",\"toolUseId\":\"\(id)\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"},\"timestamp\":\"2026-12-25T10:00:01.400Z\"}\n" + back)
+    Thread.sleep(forTimeInterval: 0.02)
+    try b.append(asked + back, to: b.dir.path + "/projects/p/a-fork.jsonl")
+    try b.indexer.update()
+    #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [1])
+    #expect(try b.store.sessions().map(\.toolCalls) == [1, 1])
+    // History saved before this was noticed is put right.
+    try b.store.pool.write { try $0.execute(sql: "UPDATE events SET copied = 0; DROP INDEX events_copies; DELETE FROM grdb_migrations WHERE identifier = 'v12'") }
+    #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [2])
+    let again = try Store(url: URL(fileURLWithPath: b.store.pool.path))
+    #expect(try again.toolStats(since: .distantPast).map(\.calls) == [1])
+    #expect(try again.sessions().first { $0.nativeID == "s1" }?.copiedCalls == 0)
+}
+
 @Test func approvalClearsWhenTheCallReturnsButNotOnHookRows() throws {
     let b = try Sandbox()
     try b.append(assistant("m1", call, output: 5))

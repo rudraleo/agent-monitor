@@ -201,6 +201,7 @@ struct ActivityView: View {
             EventFeed(showsSession: true)
         }
         .padding(16)
+        .orNothingYet(model.sessions.isEmpty)
         .task(id: ReloadKey(input: range, revision: model.revision)) {
             let r = range
             hours = await model.query { try $0.busyHours(since: r.since) } ?? []
@@ -263,6 +264,7 @@ struct ToolsView: View {
             }
         }
         .padding(16)
+        .orNothingYet(model.sessions.isEmpty)
         .task(id: ReloadKey(input: range, revision: model.revision)) {
             let r = range
             stats = await model.query { try $0.toolStats(since: r.since) } ?? []
@@ -295,7 +297,7 @@ struct UsageView: View {
             }
             BillingPanel(split: split)
             HStack(alignment: .top, spacing: 14) { BudgetsPanel(); LimitsPanel() }
-            UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric)
+            if series.isEmpty { Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60) } else { UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric) }
             HStack {
                 Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).fixedSize()
@@ -315,6 +317,7 @@ struct UsageView: View {
             .scrollContentBackground(.hidden)
         }
         .padding(16)
+        .orNothingYet(model.sessions.isEmpty)
         .task(id: ReloadKey(input: Key(r: range, m: metric, g: group), revision: model.revision)) {
             let (r, m, g) = (range, metric, group)
             let since = r.since
@@ -371,7 +374,33 @@ struct ProcessesView: View {
                 if n.children != nil, let pid = Int32(n.pid) { StopButton(root: pid, name: n.name).labelStyle(.iconOnly).buttonStyle(.borderless) }
             }.width(30)
         }
+        .orNothingYet(model.processes.isEmpty, "No agent is running right now.")
         .scrollContentBackground(.hidden)
         .padding(12)
+    }
+}
+
+/// Stands in for a page that has nothing to show, instead of empty tables and zeros.
+struct NothingYet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Navigation.self) private var nav
+    var text: String?
+    var body: some View {
+        let names = AgentClient.allCases.filter(model.detected.contains).map(\.name).formatted()
+        ContentUnavailableView {
+            Label(text != nil ? "Nothing to show" : model.detected.isEmpty ? "No agents found" : "Nothing to show yet", systemImage: "binoculars")
+        } description: {
+            Text(text ?? (model.detected.isEmpty
+                ? "Use a coding agent such as Claude Code, Codex, Grok or Gemini CLI on this Mac, and it appears here."
+                : "Found on this Mac: \(names). What they do appears here once one of them has a session."))
+        } actions: {
+            if text == nil, !model.detected.isDisjoint(with: AgentLaunch.clients) { Button("Start an Agent") { nav.launchShown = true } }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+extension View {
+    @ViewBuilder func orNothingYet(_ nothing: Bool, _ text: String? = nil) -> some View {
+        opacity(nothing ? 0 : 1).overlay { if nothing { NothingYet(text: text) } }
     }
 }

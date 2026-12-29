@@ -21,6 +21,7 @@ BUILD=(-c release --scratch-path .build/dmg --arch arm64 --arch x86_64
        -Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker "$SDK")
 swift build "${BUILD[@]}" --product AgentMonitor
 swift build "${BUILD[@]}" --product agentmon
+swift build "${BUILD[@]}" --product AgentMonitorWidget
 BIN="$(swift build "${BUILD[@]}" --show-bin-path)"
 
 VERSION="$(plutil -extract CFBundleShortVersionString raw -o - Resources/Info.plist)"
@@ -33,6 +34,7 @@ cp "$BIN/AgentMonitor" "$BIN/agentmon" "$APP/Contents/MacOS/"
 strip -S -x "$APP/Contents/MacOS/"* # debug details name folders on the Mac that built it
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
+Scripts/extras.sh "$APP" "$BIN" "$SIGN_IDENTITY" --options runtime "${STAMP[@]}"
 codesign --force --options runtime "${STAMP[@]}" --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/agentmon"
 codesign --force --options runtime "${STAMP[@]}" --entitlements Resources/AgentMonitor.entitlements --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"

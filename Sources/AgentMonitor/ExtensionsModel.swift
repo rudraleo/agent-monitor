@@ -6,6 +6,9 @@ import SwiftUI
     enum Selection: Hashable { case agent(AgentClient), marketplace(String) }
     struct Notice: Equatable { let text: String; let isError: Bool }
 
+    /// The agents found on this Mac.
+    var clients: [AgentClient] = []
+
     var selection: Selection = .agent(.claudeCode)
     private(set) var items: [AgentClient: [AgentExtension]] = [:]
     private(set) var catalogs: [String: Catalog] = [:]
@@ -42,15 +45,18 @@ import SwiftUI
     }
 
     func load() async {
-        let inventory = inventory, markets = markets
+        let inventory = inventory, markets = markets, found = await offMain { Presence.found(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }
+        let present = ExtensionInventory.clients.filter(found.contains)
+        if clients != present { clients = present }
+        if case .agent(let c) = selection, !present.contains(c), let first = present.first { selection = .agent(first) }
         async let lists = withTaskGroup(of: (AgentClient, [AgentExtension]).self) { g in
-            for c in ExtensionInventory.clients { g.addTask { (c, await offMain { inventory.load(c) }) } }
+            for c in present { g.addTask { (c, await offMain { inventory.load(c) }) } }
             return await g.reduce(into: [AgentClient: [AgentExtension]]()) { $0[$1.0] = $1.1 }
         }
-        async let found = offMain { markets.configured() }
+        async let places = offMain { markets.configured() }
         let tools = tools
         async let prefs = offMain { tools.claudePreferences() }
-        (items, configured, preferences) = await (lists, found, prefs)
+        (items, configured, preferences) = await (lists, places, prefs)
     }
 
     func loadCatalog(_ m: Marketplace, refresh: Bool = false) async {
