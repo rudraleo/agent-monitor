@@ -48,7 +48,7 @@ struct Writer {
             sql: """
                 INSERT INTO events(session, agent, ts, kind, tool, call_id, title, preview, status, duration_ms, path, off, len, copied)
                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,
-                  EXISTS(SELECT 1 FROM events WHERE ts = ?3 AND kind = ?4 AND call_id IS ?6 AND session != ?1)
+                  EXISTS(SELECT 1 FROM events WHERE ts = ?3 AND kind = ?4 AND call_id IS ?6 AND session != ?1 AND copied = 0)
                   OR (length(?6) >= 16 AND EXISTS(SELECT 1 FROM events WHERE kind = 'tool' AND call_id = ?6 AND tool = ?5 AND session != ?1 AND copied = 0)))
                 ON CONFLICT(session, call_id) WHERE call_id IS NOT NULL DO UPDATE SET
                   title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END,
@@ -64,17 +64,17 @@ struct Writer {
     }
 
     func finish(
-        callID: String, ts: Double, error: Bool, result: String, decision: String = "",
+        callID: String, ts: Double, error: Bool, result: String, decision: String = "", isTimed: Bool = true,
         line: LineScanner.Line
     ) throws {
         try db.cachedStatement(
             sql: """
                 UPDATE events SET status = ?, result = ?, decision = ?, roff = ?, rlen = ?, kept = 0,
-                  duration_ms = MAX(0, CAST((? - ts) * 1000 AS INTEGER))
+                  duration_ms = CASE WHEN ? THEN MAX(0, CAST((? - ts) * 1000 AS INTEGER)) END
                 WHERE session = ? AND call_id = ? AND status = 'running'
                 """
         ).execute(arguments: [
-            error ? "error" : "ok", Self.safe(result), decision, line.offset, long == nil ? line.length : 0, ts,
+            error ? "error" : "ok", Self.safe(result), decision, line.offset, long == nil ? line.length : 0, isTimed, ts,
             file.session, callID,
         ])
         if let long, result.utf8.count > 1500 { try keep(long, callID) { $0.output = result } }
@@ -89,26 +89,28 @@ struct Writer {
     }
 
     func usage(
-        id: String, ts: Double, model: String, input: Int, write: Int, read: Int, output: Int,
+        id: String, ts: Double, model: String, input: Int, write: Int, write1h: Int = 0, read: Int, output: Int,
         thinking: Int, cost: Double?
     ) throws {
         // Streaming repeats a message's usage on several rows, and forked sessions
         // copy old rows, so each message counts once, for the oldest session that has it.
         try db.cachedStatement(
             sql: """
-                INSERT INTO usage VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE(\(Store.customCost), ?13),?13)
+                INSERT INTO usage(client, msg_id, session, agent, path, ts, model, input, cache_write, cache_read, output, thinking, cost, listed, write1h)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE(\(Store.customCost), ?13),?13,?14)
                 ON CONFLICT(client, msg_id) DO UPDATE SET
                   output = excluded.output, thinking = excluded.thinking, cost = excluded.cost, listed = excluded.listed
                 WHERE excluded.output >= output
                 """
         ).execute(arguments: [
             file.client.rawValue, id, file.session, file.agent, file.path, ts, model, input, write,
-            read, output, thinking, cost,
+            read, output, thinking, cost, write1h,
         ])
     }
 
     func save(_ s: FileState) throws {
         guard s.last > 0 else { return }
+        if file.agent == ClaudeAdapter.sideCalls { return }
         if !file.agent.isEmpty {
             try db.execute(
                 sql: """

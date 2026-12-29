@@ -29,7 +29,7 @@ public struct Machines: Sendable {
     /// `folders` are the ones looked in, for agents that keep other things beside their conversations.
     struct Source: Sendable { var from: String, to: String, files: [String], folders = ["*/"] }
     static let sources = [
-        Source(from: ".claude/projects/", to: "claude", files: ["*.jsonl", "*.meta.json", "wf_*.json"]),
+        Source(from: ".claude/projects/", to: "claude", files: ["*.jsonl", "calls.jsonl.record", "*.meta.json", "wf_*.json"]),
         Source(from: ".grok/sessions/", to: "grok", files: ["updates.jsonl", "summary.json", "signals.json"]),
         Source(from: ".codex/sessions/", to: "codex", files: ["rollout-*.jsonl"]),
         Source(from: ".gemini/", to: "antigravity", files: ["transcript_full.jsonl"], folders: [

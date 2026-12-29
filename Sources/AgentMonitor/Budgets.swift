@@ -78,7 +78,7 @@ struct BudgetSheet: View {
                 }
                 Toggle(isOn: $budget.countsPlan) {
                     Text("Include plan usage")
-                    Text("Counts usage that a plan covers, at API list prices. Off, only API charges count.")
+                    Text("Counts usage that a plan covers, at API list prices. Off, a budget leaves out what a plan covers and counts the rest, including agents that do not say who pays.")
                 }
             }
             .formStyle(.grouped)
@@ -198,7 +198,7 @@ struct StopButton: View {
                 Button("Force Stop", role: .destructive) { ProcessStop.stop(remaining, force: true); remaining = [] }
             } message: { Text("\(remaining.count) of its processes did not quit. Forcing them can lose work.") }
     }
-    private var group: [AgentProcess] { model.processes.filter { $0.root == root } }
+    private var group: [AgentProcess] { ProcessStop.group(root, in: model.processes) }
     private func stop() {
         let g = group
         // An app gets the chance to ask about unsaved work.

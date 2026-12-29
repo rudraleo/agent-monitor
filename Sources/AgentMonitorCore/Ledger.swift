@@ -71,6 +71,8 @@ struct FileState: Codable {
     var pending: [String] = []
     /// Running totals already counted, by model. Optional, so states saved before it existed still load.
     var counts: [String: [Int]]?
+    /// The model last asked, for each kind of request an agent makes for itself.
+    var sent: [String: String]?
 
     mutating func touch(_ ts: Double) {
         if started == 0 || ts < started { started = ts }

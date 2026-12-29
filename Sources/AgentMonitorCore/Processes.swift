@@ -59,7 +59,7 @@ public final class ProcessSampler: @unchecked Sendable {
         for (pid, i) in all {
             let key = i.path + "\0" + i.comm
             if kinds[key] == nil { kinds[key] = .some(Self.client(path: i.path, comm: i.comm)) }
-            if let c = kinds[key] ?? scriptClient(pid, i) { clients[pid] = c }
+            if let c = (kinds[key] ?? nil) ?? scriptClient(pid, i) { clients[pid] = c }
         }
         func owner(_ pid: Int32) -> (Int32, AgentClient)? {
             var p = pid
@@ -242,6 +242,17 @@ public final class ProcessSampler: @unchecked Sendable {
 
 /// Ends an agent and what it started, when the user asks.
 public enum ProcessStop {
+    /// An agent and everything it started, other agents included.
+    public static func group(_ root: Int32, in all: [AgentProcess]) -> [AgentProcess] {
+        let byID = Dictionary(all.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        return all.filter {
+            if $0.root == root { return true }
+            var p = $0.ppid
+            for _ in 0..<40 { if p == root { return true }; guard let up = byID[p] else { return false }; p = up.ppid }
+            return false
+        }
+    }
+
     /// Asks them to quit, or with `force` ends them at once. Returns how many were signalled.
     /// Process ids are used again, so each must still be the process that was shown.
     @discardableResult

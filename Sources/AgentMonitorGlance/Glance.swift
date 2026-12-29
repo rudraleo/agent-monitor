@@ -33,9 +33,11 @@ public struct Glance: Codable, Equatable, Sendable {
     }
     /// The app writes at least once a minute, so anything older means it is not running.
     public func isCurrent(_ now: Date = Date()) -> Bool { abs(now.timeIntervalSince(at)) < 150 }
+    public var shownCost: String { costToday.formatted(.currency(code: "USD").precision(.fractionLength(2))) }
+    /// Whether the same sessions wait and work. Costs change all the time and are compared apart.
     public func isSame(as o: Glance) -> Bool {
         var a = self
-        a.at = o.at
+        (a.at, a.costToday, a.chargesToday, a.tokensToday) = (o.at, o.costToday, o.chargesToday, o.tokensToday)
         return a == o
     }
 }
