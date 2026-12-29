@@ -153,6 +153,47 @@ import SwiftUI
     let webhooks = Webhooks()
     @ObservationIgnored private var listener: HookListener?
     @ObservationIgnored private var requests: [String: AttentionRequest] = [:]
+    @ObservationIgnored private var turns: [String: TurnReport] = [:]
+
+    // MARK: Needs you
+
+    struct Question { let text: String, since: Date }
+    /// What each waiting session asks.
+    private(set) var questions: [String: Question] = [:]
+    /// Sessions that wait for an answer, longest first.
+    var waiting: [SessionRow] {
+        sessions.filter { $0.status == .needsYou }.sorted { (questions[$0.id]?.since ?? $0.last) < (questions[$1.id]?.since ?? $1.last) }
+    }
+    private(set) var hooksOn: Set<AgentClient> = []
+    private(set) var agentsPresent: Set<AgentClient> = []
+    private(set) var hooksChecked = false
+    var canTurnOnHook: Bool { hooksChecked && agentsPresent.contains(.claudeCode) && !hooksOn.contains(.claudeCode) }
+    nonisolated private static var hookSetup: HookSetup { HookSetup(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }
+
+    func checkHooks() async {
+        let (on, present) = await offMain {
+            (Set(HookSetup.clients.filter(Self.hookSetup.isOn)), Set(HookSetup.clients.filter(Self.hookSetup.isPresent)))
+        }
+        if on != hooksOn { hooksOn = on }
+        if present != agentsPresent { agentsPresent = present }
+        if !hooksChecked { hooksChecked = true }
+    }
+    /// For pictures of the app: two invented questions, until the next look at the processes.
+    func showExampleQuestion() {
+        guard AppModel.isTestRun else { return }
+        for (s, text) in zip(live, ["Claude needs your permission to use Bash\nBash: swift test", "Which colour should the chart use?"]) {
+            requests[s.id] = AttentionRequest(session: s.id, type: "permission_prompt", message: text, at: .now)
+            questions[s.id] = Question(text: text, since: .now.addingTimeInterval(-95))
+        }
+        for i in sessions.indices where questions[sessions[i].id] != nil { sessions[i].status = .needsYou }
+    }
+    /// Returns what went wrong, if anything.
+    func setHook(_ c: AgentClient, on: Bool) async -> String? {
+        var problem: String?
+        do { try await offMainThrowing { try Self.hookSetup.set(c, on: on) } } catch { problem = error.localizedDescription }
+        await checkHooks()
+        return problem
+    }
 
     /// Open sessions, those waiting for an answer first.
     var live: [SessionRow] {
@@ -244,20 +285,48 @@ import SwiftUI
         // A run against a test database leaves the real app's socket alone.
         guard !AppModel.isTestRun else { return }
         do {
-            listener = try HookListener { request in
-                Task { @MainActor [weak self] in await self?.received(request) }
+            listener = try HookListener { [weak self] event in
+                Task { @MainActor in
+                    switch event {
+                    case .attention(let r): await self?.received(r)
+                    case .turn(let t): await self?.received(t)
+                    }
+                }
             }
         } catch {
             alertError = "Approval alerts are off: \(error.localizedDescription)"
         }
     }
 
+    private func received(_ t: TurnReport) async {
+        turns[t.session] = t
+        // A turn that began or ended after the question was asked means it was dealt with.
+        if let r = requests[t.session], t.at > r.at { await answered(r) }
+    }
+
+    private func answered(_ r: AttentionRequest) async {
+        guard requests[r.session] == r else { return }
+        requests[r.session] = nil
+        questions[r.session] = nil
+        alerts.clearNeedsYou(r.session)
+        _ = await query { try $0.markAnswered(session: r.session) }
+        await alertsDidChange()
+    }
+
     private func received(_ r: AttentionRequest) async {
+        guard !r.repeats(requests[r.session]) else { return }
         requests[r.session] = r
+        questions[r.session] = Question(text: r.message, since: r.at)
+        // Shown at once, without waiting for the next look at the processes.
+        if let i = sessions.firstIndex(where: { $0.id == r.session }), sessions[i].status != .needsYou {
+            sessions[i].status = .needsYou
+            asking = sessions.count { $0.status == .needsYou }
+        }
         let call = await query { try $0.unansweredCall(session: r.session) } ?? nil
         let title = sessions.first { $0.id == r.session }?.title ?? "Claude Code"
-        guard alertSettings.enabled.contains(.needsYou) else { return }
         let body = [r.message, call ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        if requests[r.session] == r { questions[r.session] = Question(text: body, since: r.at) }
+        guard alertSettings.enabled.contains(.needsYou) else { return }
         await fire([FiredAlert(ts: r.at, kind: .needsYou, key: r.session, session: r.session, title: title, body: body)])
     }
 
@@ -321,7 +390,7 @@ import SwiftUI
             await pause()
             if viewsAreBehind, isWatched { viewsAreBehind = false; revision += 1 }
             let base = self.base
-            let requests = self.requests
+            let requests = self.requests, turns = self.turns
             let record = due("record", 10)
             let prune = due("prune", 3600)
             // Today's totals only change with the history, the day, or slowly with time.
@@ -334,7 +403,7 @@ import SwiftUI
             let result = await offMain {
                 let answered = requests.values.filter { (try? store.hasProgress(session: $0.session, since: $0.at)) == true }
                 let waiting = Set(requests.keys).subtracting(answered.map(\.session))
-                let joined = Live.join(sessions: base, processes: demo.map { Demo.processes($0) } ?? sampler.sample(), waiting: waiting)
+                let joined = Live.join(sessions: base, processes: demo.map { Demo.processes($0) } ?? sampler.sample(), waiting: waiting, turns: turns)
                 let now = Date()
                 if record {
                     var values: [String: (cpu: Double, memory: Double, watts: Double)] = [:]
@@ -362,12 +431,7 @@ import SwiftUI
                 if w != working { working = w }
                 if a != asking { asking = a }
             }
-            for r in result.1 where self.requests[r.session] == r {
-                self.requests[r.session] = nil
-                alerts.clearNeedsYou(r.session)
-                _ = await query { try $0.markAnswered(session: r.session) }
-                await alertsDidChange()
-            }
+            for r in result.1 { await answered(r) }
             if processes != result.0.processes { processes = result.0.processes }
             if let t = result.2, t != self.today { self.today = t }
             if let b = result.3, b != todayBilling { todayBilling = b }
@@ -381,6 +445,7 @@ import SwiftUI
                 failures: failures, historyIsCurrent: historyIsCurrent)
             await fire(engine.evaluate(readings, settings: alertSettings))
             if due("health", 60) {
+                await checkHooks()
                 let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
                 let checks = Health.checks(f, open: live, unseen: unseenAlerts)
                 if checks != health { health = checks }

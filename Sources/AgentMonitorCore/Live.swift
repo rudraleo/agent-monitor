@@ -19,9 +19,9 @@ public enum Live {
     }
 
     public static func join(
-        sessions: [SessionRow], processes: [AgentProcess], waiting: Set<String> = [], now: Date = Date()
+        sessions: [SessionRow], processes: [AgentProcess], waiting: Set<String> = [], turns: [String: TurnReport] = [:], now: Date = Date()
     ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
-        var joined = join(sessions: sessions, processes: processes, registry: registry(), now: now)
+        var joined = join(sessions: sessions, processes: processes, registry: registry(), turns: turns, now: now)
         for i in joined.sessions.indices where waiting.contains(joined.sessions[i].id) && joined.sessions[i].status != .ended {
             joined.sessions[i].status = .needsYou
         }
@@ -29,7 +29,7 @@ public enum Live {
     }
 
     static func join(
-        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], now: Date
+        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], turns: [String: TurnReport] = [:], now: Date
     ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
         var sessions = sessions
         var owner: [Int32: String] = [:]
@@ -65,6 +65,15 @@ public enum Live {
         for i in sessions.indices where sessions[i].pid == nil && now.timeIntervalSince(sessions[i].last) < 20 {
             sessions[i].status = .working
             sessions[i].statusIsEstimated = true
+        }
+
+        for i in sessions.indices where sessions[i].pid != nil && sessions[i].statusIsEstimated {
+            guard let t = turns[sessions[i].id] else { continue }
+            // A report can be missed, so what the transcript shows since then counts for more.
+            let last = sessions[i].last
+            if t.isWorking ? now.timeIntervalSince(max(last, t.at)) > 1800 : last > t.at.addingTimeInterval(20) { continue }
+            sessions[i].status = t.isWorking ? .working : .idle
+            sessions[i].statusIsEstimated = false
         }
 
         for i in sessions.indices where sessions[i].status == .idle && sessions[i].inProject { sessions[i].status = .standby }

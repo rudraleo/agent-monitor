@@ -116,7 +116,7 @@ public struct Reports {
             var e = try store.events(f)
             if name == "conversation" { e.reverse() }
             return Table(columns: ["time", "kind", "text", "session"], rows: e.map {
-                ["time": iso($0.ts), "kind": $0.kind.rawValue, "tool": $0.tool, "text": $0.preview.isEmpty ? $0.title : $0.preview, "failed": $0.status == "error", "session": $0.session]
+                ["time": iso($0.ts), "kind": $0.kind.rawValue, "tool": $0.tool, "text": $0.excerpt ?? ($0.preview.isEmpty ? $0.title : $0.preview), "failed": $0.status == "error", "session": $0.session]
             })
         default: throw ToolError("There is no report called \(name).")
         }

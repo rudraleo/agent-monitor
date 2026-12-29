@@ -46,9 +46,22 @@ func usage() {
         """ + Reports.all.map { "  \($0.name.padding(toLength: 14, withPad: " ", startingAt: 0))\($0.about)" }.joined(separator: "\n") + """
 
           mcp           Lets an agent read these reports. Add --with-text to include conversations.
+          hooks         Shows which agents report when they need you. Add install or remove, and claude, grok or codex.
 
         More options: sessions --sort cost, usage --by project, search "text", conversation <session id>
         """)
+}
+
+if command == "hooks" {
+    let names: [String: AgentClient] = ["claude": .claudeCode, "grok": .grokCLI, "codex": .codex]
+    let rest = Array(args.dropFirst()), setup = HookSetup()
+    do {
+        if rest.count == 2, ["install", "remove"].contains(rest[0]), let c = names[rest[1]] {
+            try setup.set(c, on: rest[0] == "install")
+        } else if !rest.isEmpty { throw ToolError("Usage: agentmon hooks [install|remove claude|grok|codex]") }
+        for (name, c) in names.sorted(by: { $0.key < $1.key }) { print("\(c.name) (\(name)): \(setup.isOn(c) ? "on" : "off")") }
+        exit(0)
+    } catch { fail(error) }
 }
 
 // The rest are checks of the data layer, used while developing.
@@ -103,8 +116,11 @@ case "context":
     }
 case "listen":
     // Prints what arrives on a test socket, to check the hook command end to end.
-    let l = try HookListener(path: args.dropFirst().first ?? HookListener.defaultPath) { r in
-        print(r.type, r.session, r.message)
+    let l = try HookListener(path: args.dropFirst().first ?? HookListener.defaultPath) { e in
+        switch e {
+        case .attention(let r): print(r.type, r.session, r.message)
+        case .turn(let t): print(t.isWorking ? "working" : "idle", t.session)
+        }
         exit(0)
     }
     print("listening")

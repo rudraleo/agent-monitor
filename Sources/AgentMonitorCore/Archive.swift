@@ -18,6 +18,8 @@ public final class Archive: @unchecked Sendable {
         try queue.write {
             // `ts` guards against an event id being used again for something else.
             try $0.execute(sql: "CREATE TABLE IF NOT EXISTS bodies(event INTEGER PRIMARY KEY, ts REAL NOT NULL, input BLOB, output BLOB)")
+            // The words of each body, for searching. It is kept here so it goes when the copies do.
+            try $0.execute(sql: "CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(input, output, content='', contentless_delete=1, tokenize='unicode61')")
         }
     }
 
@@ -36,8 +38,34 @@ public final class Archive: @unchecked Sendable {
                 try db.execute(
                     sql: "INSERT OR REPLACE INTO bodies VALUES (?,?,?,?)",
                     arguments: [b.event, b.ts, try b.input.map(Self.pack), try b.output.map(Self.pack)])
+                try Self.index(b.event, b.input, b.output, db)
             }
         }
+    }
+
+    private static func index(_ event: Int64, _ input: String?, _ output: String?, _ db: Database) throws {
+        try db.execute(sql: "INSERT OR REPLACE INTO words(rowid, input, output) VALUES (?,?,?)", arguments: [event, input, output])
+    }
+
+    /// Adds copies saved before searching existed. Returns how many it added.
+    func indexMissing(limit: Int) throws -> Int {
+        try queue.write { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT event, input, output FROM bodies WHERE event NOT IN (SELECT rowid FROM words) ORDER BY event LIMIT ?", arguments: [limit])
+            for r in rows {
+                try autoreleasepool { try Self.index(r["event"], Self.unpack(r["input"]), Self.unpack(r["output"]), db) }
+            }
+            return rows.count
+        }
+    }
+
+    /// The newest events whose full text has these words in this order; the last may be unfinished.
+    func find(_ text: String, limit: Int = 5000) -> [(event: Int64, ts: Double)] {
+        // In quotes, nothing typed is taken for a search operator.
+        let phrase = "\"" + text.replacingOccurrences(of: "\0", with: " ").replacingOccurrences(of: "\"", with: "\"\"") + "\"*"
+        return (try? queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT b.event, b.ts FROM words w JOIN bodies b ON b.event = w.rowid WHERE words MATCH ? ORDER BY w.rowid DESC LIMIT ?", arguments: [phrase, limit])
+                .map { ($0["event"], $0["ts"]) }
+        }) ?? []
     }
 
     func body(event: Int64, ts: Double) -> Body? {
@@ -50,14 +78,23 @@ public final class Archive: @unchecked Sendable {
 
     func remove(events: [Int64]) throws {
         try queue.write { db in
-            for e in events { try db.execute(sql: "DELETE FROM bodies WHERE event = ?", arguments: [e]) }
+            for e in events {
+                try db.execute(sql: "DELETE FROM bodies WHERE event = ?", arguments: [e])
+                try db.execute(sql: "DELETE FROM words WHERE rowid = ?", arguments: [e])
+            }
         }
     }
 
     func removeAll() throws {
-        try queue.write { try $0.execute(sql: "DELETE FROM bodies") }
+        try queue.write {
+            try $0.execute(sql: "DELETE FROM bodies")
+            try $0.execute(sql: "INSERT INTO words(words) VALUES('delete-all')")
+        }
         try queue.vacuum()
     }
+
+    /// For tests: as if the copies were saved before searching existed.
+    func forgetWords() throws { try queue.write { try $0.execute(sql: "INSERT INTO words(words) VALUES('delete-all')") } }
 
     private static func pack(_ s: String) throws -> Data {
         try (Data(s.utf8) as NSData).compressed(using: .lzfse) as Data
@@ -87,7 +124,7 @@ extension Store {
                 FROM events e WHERE e.kept = 0 ORDER BY e.id LIMIT ?
                 """, arguments: [limit]).map { (row: Self.event($0), shared: $0["shared"] as Bool) }
         }
-        guard !rows.isEmpty else { return 0 }
+        guard !rows.isEmpty else { return try archive.indexMissing(limit: limit) }
         // A fork's copied rows are read from the original's saved text.
         let bodies: [Archive.Body] = rows.compactMap { r in
             let e = r.row
@@ -110,6 +147,31 @@ extension Store {
 
     /// Whether `o` is `e` or the row a fork copied it from.
     private static let sameEvent = "o.ts = e.ts AND o.kind = e.kind AND o.call_id IS e.call_id AND o.preview = e.preview AND o.result = e.result"
+
+    /// Finds text in the saved full copies, as a table `hit` of events: the ones it was saved for and their copies in forks.
+    func fullTextHits(_ text: String) -> (sql: String, argument: String)? {
+        let found = archive.find(text)
+        guard !found.isEmpty, let json = try? JSONSerialization.data(withJSONObject: found.map { [$0.event, $0.ts] as [Any] }) else { return nil }
+        let sql = """
+            WITH found AS MATERIALIZED (
+              SELECT o.* FROM json_each(?) j JOIN events o ON o.id = json_extract(j.value, '$[0]') AND abs(o.ts - json_extract(j.value, '$[1]')) < 0.001),
+            hit AS MATERIALIZED (
+              SELECT id FROM found UNION SELECT e.id FROM found o JOIN events e ON e.copied = 1 AND \(Self.sameEvent))
+            """
+        return (sql, String(decoding: json, as: UTF8.self))
+    }
+
+    /// The part of the full text around what was searched for.
+    func excerpt(_ e: EventRow, around text: String) -> String? {
+        let d = detail(e)
+        for t in [d.input, d.output] {
+            guard let r = t.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            let from = t.index(r.lowerBound, offsetBy: -80, limitedBy: t.startIndex) ?? t.startIndex
+            let to = t.index(r.upperBound, offsetBy: 160, limitedBy: t.endIndex) ?? t.endIndex
+            return (from > t.startIndex ? "…" : "") + Parse.oneLine(String(t[from..<to])) + (to < t.endIndex ? "…" : "")
+        }
+        return nil
+    }
 
     /// The full record: from the agent's file while it exists, then from the saved copy.
     public func detail(_ e: EventRow) -> EventDetail {

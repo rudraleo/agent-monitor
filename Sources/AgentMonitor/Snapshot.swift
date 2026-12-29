@@ -66,7 +66,7 @@ import SwiftUI
         await save(dir, "Palette")
         nav.paletteShown = false
         await sheet(dir, "Palette-search", CommandPalette(query: "se").environment(model).environment(nav).environment(x).frame(width: 760, height: 620))
-        await sheet(dir, "Settings", GeneralPage().environment(model).frame(width: 560))
+        await sheet(dir, "Settings", GeneralPage().environment(model).environment(QuickPanel()).frame(width: 560))
         await pressKeys(dir, nav)
         nav.page = .sessions
         nav.showsBoard = true
@@ -88,7 +88,11 @@ import SwiftUI
             }
         }
         await sheet(dir, "Prices", PricesPage().environment(model).frame(width: 560))
-        await sheet(dir, "Connect", ConnectPage().frame(width: 560))
+        await sheet(dir, "Connect", ConnectPage().environment(model).frame(width: 560))
+        await sheet(dir, "Menu", MenuPanel().environment(model).environment(nav))
+        model.showExampleQuestion()
+        await sheet(dir, "Menu-needs-you", MenuPanel().environment(model).environment(nav))
+        await sheet(dir, "Quick-panel", QuickPanelView {}.environment(model).environment(nav))
         await sheet(dir, "Computers", MachinesPage().environment(model).frame(width: 560))
         await sheet(dir, "Deliveries", DeliveriesSheet().environment(model))
         await sheet(dir, "Lions", HStack(spacing: 20) { ForEach(Array([Mood.asleep, .watching, .busy, .wantsYou, .worried, .proud].enumerated()), id: \.offset) { LionView(mood: $1, gaze: Gaze(), still: true).frame(width: 128, height: 120) } }.padding(20))
