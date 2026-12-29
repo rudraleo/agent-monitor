@@ -17,7 +17,8 @@ struct BoardView: View {
     var body: some View {
         let recent = Date.now.addingTimeInterval(-86400)
         HStack(alignment: .top, spacing: 12) {
-            ForEach(SessionStatus.allCases, id: \.self) { status in
+            // Only people who use Claude projects have sessions standing by.
+            ForEach(SessionStatus.allCases.filter { s in s != .standby || sessions.contains { $0.status == s } }, id: \.self) { status in
                 column(status, sessions.filter { $0.status == status && (status != .ended || $0.last > recent) })
             }
         }
@@ -47,7 +48,7 @@ struct BoardView: View {
                 Spacer()
                 Text(cards.count.formatted()).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
-            .help(status == .ended ? "Sessions that ended in the last 24 hours" : "")
+            .help(status == .ended ? "Sessions that ended in the last 24 hours" : status == .standby ? "Finished their turn. Their Claude project starts the next one." : "")
             .accessibilityElement(children: .combine)
             ScrollView {
                 LazyVStack(spacing: 10) {

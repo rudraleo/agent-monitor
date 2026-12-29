@@ -67,6 +67,8 @@ public enum Live {
             sessions[i].statusIsEstimated = true
         }
 
+        for i in sessions.indices where sessions[i].status == .idle && sessions[i].inProject { sessions[i].status = .standby }
+
         let tagged = processes.map { p in
             var p = p
             p.session = owner[p.root]

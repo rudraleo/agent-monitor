@@ -18,12 +18,16 @@ public enum AgentClient: String, Codable, CaseIterable, Sendable, Identifiable {
 }
 
 public enum SessionStatus: String, Codable, Sendable, CaseIterable {
-    case needsYou, working, idle, ended
+    case needsYou, working, idle
+    /// Finished its turn in a Claude project, whose coordinator starts the next one.
+    case standby
+    case ended
     public var label: String {
         switch self {
         case .needsYou: "Needs you"
         case .working: "Working"
         case .idle: "Your turn"
+        case .standby: "Standing by"
         case .ended: "Ended"
         }
     }
@@ -69,6 +73,8 @@ public struct SessionRow: Identifiable, Sendable, Hashable {
     public var billing = Billing.unknown
     /// The other computer this came from, or empty for this Mac.
     public var machine = ""
+    /// Started from a Claude project, where a coordinator passes messages on.
+    public var inProject = false
     // Live overlay, filled from running processes.
     public var status: SessionStatus = .ended
     public var statusIsEstimated = false

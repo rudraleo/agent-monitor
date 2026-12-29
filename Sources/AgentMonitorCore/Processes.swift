@@ -142,6 +142,8 @@ public final class ProcessSampler: @unchecked Sendable {
     static func client(path: String, comm: String) -> AgentClient? {
         let last = (path as NSString).lastPathComponent
         if last == "claude" || (comm == "claude" && !path.contains("/Claude.app/")) { return .claudeCode }
+        // The terminal installer names the program after its version.
+        if (path as NSString).deletingLastPathComponent.hasSuffix("/claude/versions") { return .claudeCode }
         if path.contains("/Claude.app/") { return .claudeDesktop }
         if path.contains("/Grok Bot") || path.contains("/.grokbot/") { return .grokBot }
         if path.contains("/Grok Build.app/") || path.contains("/Cursor.app/") { return .grokDesktop }

@@ -56,13 +56,13 @@ enum Brief {
         // Small models miscount, so every count and ranking is worked out here.
         let open = sessions.filter { $0.status != .ended }
         let waiting = open.filter { $0.status == .idle }.count
-        out.append("\nOpen sessions: \(open.count) in total, \(open.filter { $0.status == .working }.count) working, \(waiting) finished their turn, \(open.filter { $0.status == .needsYou }.count) blocked until the user answers a question or approval.")
+        out.append("\nOpen sessions: \(open.count) in total, \(open.filter { $0.status == .working }.count) working, \(waiting) finished their turn, \(open.filter { $0.status == .standby }.count) standing by for their project, \(open.filter { $0.status == .needsYou }.count) blocked until the user answers a question or approval.")
         if let s = open.filter({ $0.cost != nil }).max(by: { $0.cost! < $1.cost! }) { out.append("Most expensive open session: \"\(s.title)\", \(Format.cost(s.cost)) at API prices, \(s.billing.note).") }
         if let s = open.max(by: { $0.memory < $1.memory }) { out.append("Open session using the most memory: \"\(s.title)\", \(Format.bytes(s.memory)).") }
         if let s = open.max(by: { $0.toolErrors < $1.toolErrors }), s.toolErrors > 0 { out.append("Open session with the most failed tool calls: \"\(s.title)\", \(s.toolErrors).") }
         for s in open.prefix(8) {
             let context = s.contextLimit > 0 ? "context \(Int(s.contextFraction * 100))% full" : "context \(s.contextTokens) tokens"
-            out.append("- \"\(s.title)\" (\(s.client.name), project \(s.project)): \(s.status == .needsYou ? "blocked, needs the user's answer" : s.status == .idle ? "waiting for the user" : "working"), \(context), \(Format.cost(s.cost)) in total, \(s.toolCalls) tool calls, \(s.toolErrors) failed, CPU \(Format.cpu(s.cpu)), memory \(Format.bytes(s.memory))")
+            out.append("- \"\(s.title)\" (\(s.client.name), project \(s.project)): \(s.status == .needsYou ? "blocked, needs the user's answer" : s.status == .idle ? "waiting for the user" : s.status == .standby ? "standing by for its project, not waiting for the user" : "working"), \(context), \(Format.cost(s.cost)) in total, \(s.toolCalls) tool calls, \(s.toolErrors) failed, CPU \(Format.cpu(s.cpu)), memory \(Format.bytes(s.memory))")
         }
         out.append("\nLast 7 days by model, at API prices:")
         out += models.prefix(6).map { "- \($0.name): \(Format.cost($0.cost)), \($0.requests) requests" }

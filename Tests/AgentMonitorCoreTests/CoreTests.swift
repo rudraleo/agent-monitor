@@ -144,6 +144,7 @@ private func result(error: Bool = false) -> String {
 
 @Test func processNamesMapToAgents() {
     #expect(ProcessSampler.client(path: "/u/.local/share/claude/versions/1/claude.app/Contents/MacOS/claude", comm: "claude") == .claudeCode)
+    #expect(ProcessSampler.client(path: "/u/.local/share/claude/versions/2.1.358", comm: "2.1.358") == .claudeCode)
     #expect(ProcessSampler.client(path: "/Applications/Claude.app/Contents/MacOS/Claude", comm: "Claude") == .claudeDesktop)
     #expect(ProcessSampler.client(path: "/Applications/Grok Build.app/Contents/MacOS/Cursor", comm: "Cursor") == .grokDesktop)
     #expect(ProcessSampler.client(path: "/System/Library/x/CursorUIViewService", comm: "CursorUIViewServi") == nil)
