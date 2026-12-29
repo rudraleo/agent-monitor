@@ -206,6 +206,21 @@ private func cost(_ s: Store, _ model: String) throws -> Double? {
         return url
     }
 
+    @Test func theHistoryCanBeReadWhileNothingElseHasItOpen() throws {
+        let dir = try temporary("closed")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // A copy without the files beside it, as SQLite leaves it when the last program closes it.
+        let url = try history(dir), alone = dir.appendingPathComponent("alone/h.sqlite")
+        try FileManager.default.createDirectory(at: alone.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Store(url: url).pool.writeWithoutTransaction { try $0.execute(sql: "VACUUM INTO ?", arguments: [alone.path]) }
+        try FileManager.default.copyItem(at: dir.appendingPathComponent("db/conversations.sqlite"), to: alone.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"))
+        do { let q = try DatabaseQueue(path: alone.path); try q.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = WAL") }; try q.close() }
+        for end in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: alone.path + end) }
+        let store = try Store(reading: alone)
+        #expect(try store.sessions().map(\.title) == ["secret title"])
+        #expect(throws: (any Error).self) { try store.pool.write { try $0.execute(sql: "DELETE FROM sessions") } }
+    }
+
     @Test func nothingSaidIsSharedUnlessAllowed() throws {
         let dir = try temporary("mcp")
         defer { try? FileManager.default.removeItem(at: dir) }
