@@ -39,6 +39,9 @@ enum Appearance: String, CaseIterable, Identifiable {
         }
     }
     @MainActor static func applySaved() {
+        // Pictures don't depend on how this Mac looks.
+        let e = ProcessInfo.processInfo.environment
+        if e["AGENTMON_SNAPSHOT"] != nil { return (e["AGENTMON_DARK"] != nil ? Self.dark : .light).apply() }
         (UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .system).apply()
     }
 }

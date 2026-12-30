@@ -36,8 +36,10 @@ Only agents found on your Mac appear. Without any, the pages and the widget say 
 | One session | What fills its context |
 | --- | --- |
 | ![A session's cost, tokens, context and tools](Screenshots/session.png) | ![The parts of a session's context and how it grew](Screenshots/context.png) |
-| **Cost by model and day** | **When agents work** |
-| ![Usage at API prices by model, with what a plan covers](Screenshots/usage.png) | ![Tool calls by hour and weekday, a health score and the latest activity](Screenshots/activity.png) |
+| **Cost, budgets and plan limits** | **When agents work** |
+| ![Usage at API prices by model, with what a plan covers, two budgets and how much of a Claude plan is used](Screenshots/usage.png) | ![Tool calls by hour and weekday, a health score and the latest activity](Screenshots/activity.png) |
+| **Which session came from which, and two side by side** | **What needs you, in the menu bar** |
+| ![Sessions and subagents under the session they came from, beside a comparison of two sessions](Screenshots/hierarchy.png) | <img src="Screenshots/needs-you.png" width="280" alt="Two sessions that need an answer, each with what it asks and a Go to It button, above a budget, a plan limit and the other sessions"> |
 
 The projects and figures in these pictures are invented. `Scripts/screenshots.sh` makes them without reading your agents' files.
 
