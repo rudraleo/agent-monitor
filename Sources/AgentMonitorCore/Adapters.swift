@@ -63,7 +63,9 @@ struct ClaudeAdapter: TranscriptAdapter {
                 }
                 found += workflows(item, session: session)
                 let calls = item + "/subagents/\(Self.sideCalls)/calls.jsonl.record"
-                if FileManager.default.fileExists(atPath: calls) { found.append(SourceFile(client: .claudeCode, path: calls, nativeID: session, agent: Self.sideCalls)) }
+                if FileManager.default.fileExists(atPath: calls) {
+                    found.append(SourceFile(client: .claudeCode, path: calls, nativeID: session, agent: Self.sideCalls))
+                }
             }
         }
         return found
@@ -73,7 +75,10 @@ struct ClaudeAdapter: TranscriptAdapter {
     /// where what was sent names the model and what came back has the tokens. Those for web pages and searches leave tokens out.
     static let sideCalls = "model-calls"
     private func sideCall(_ o: JSON, state s: inout FileState, out: Writer) throws {
-        let a = o.obj("attachment"), source = a.str("source"), came = a.obj("came"), u = came.obj("usage")
+        let a = o.obj("attachment")
+        let source = a.str("source")
+        let came = a.obj("came")
+        let u = came.obj("usage")
         guard a.str("type") == "model_call" else { return }
         // Two kinds can be under way at once, so the model is remembered for each.
         if !a.obj("sent").str("model").isEmpty { s.sent = (s.sent ?? [:]).merging([source: a.obj("sent").str("model")]) { $1 } }
@@ -84,7 +89,8 @@ struct ClaudeAdapter: TranscriptAdapter {
     /// The last title a person gave the session of this file.
     static func chosenTitle(in path: String) -> String? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
-            let r = data.range(of: Data(#"{"type":"custom-title""#.utf8), options: .backwards), r.lowerBound == 0 || data[r.lowerBound - 1] == 10
+            let r = data.range(of: Data(#"{"type":"custom-title""#.utf8), options: .backwards),
+            r.lowerBound == 0 || data[r.lowerBound - 1] == 10
         else { return nil }
         let end = data[r.lowerBound...].firstIndex(of: 10) ?? data.endIndex
         let title = ((try? JSONSerialization.jsonObject(with: data[r.lowerBound..<end])) as? JSON)?.str("customTitle") ?? ""
@@ -109,14 +115,16 @@ struct ClaudeAdapter: TranscriptAdapter {
     /// it ends, holds the workflow's name and what each agent was for.
     private func workflows(_ dir: String, session: String) -> [SourceFile] {
         children(dir + "/subagents/workflows").flatMap { run -> [SourceFile] in
-            let id = (run as NSString).lastPathComponent, o = object(at: dir + "/workflows/\(id).json")
+            let id = (run as NSString).lastPathComponent
+            let o = object(at: dir + "/workflows/\(id).json")
             var name = o.str("workflowName").isEmpty ? o.str("name") : o.str("workflowName")
             if name.isEmpty, let script = children(dir + "/workflows/scripts").first(where: { $0.hasSuffix("-\(id).js") }) {
                 name = String((script as NSString).lastPathComponent.dropLast(id.count + 4))
             }
             let steps = Dictionary(o.list("workflowProgress").map { ($0.str("agentId"), $0) }, uniquingKeysWith: { _, b in b })
             return children(run).filter { $0.hasSuffix(".jsonl") && ($0 as NSString).lastPathComponent.hasPrefix("agent-") }.map { f in
-                let agent = ((f as NSString).lastPathComponent as NSString).deletingPathExtension, step = steps[String(agent.dropFirst(6))] ?? [:]
+                let agent = ((f as NSString).lastPathComponent as NSString).deletingPathExtension
+                let step = steps[String(agent.dropFirst(6))] ?? [:]
                 return SourceFile(
                     client: .claudeCode, path: f, nativeID: session, agent: agent, agentType: "Workflow: " + (name.isEmpty ? id : name),
                     agentDescription: [step.str("phaseTitle"), step.str("label")].filter { !$0.isEmpty }.joined(separator: ": "))
@@ -147,10 +155,16 @@ struct ClaudeAdapter: TranscriptAdapter {
         switch o.str("type") {
         case "ai-title":
             // Claude Code goes on writing its own title after the person has chosen one.
-            if s.titleIsChosen != true { s.title = o.str("aiTitle"); s.titleIsGenerated = true }
+            if s.titleIsChosen != true {
+                s.title = o.str("aiTitle")
+                s.titleIsGenerated = true
+            }
         case "custom-title":
             s.titleIsChosen = !o.str("customTitle").isEmpty
-            if s.titleIsChosen == true { s.title = o.str("customTitle"); s.titleIsGenerated = true }
+            if s.titleIsChosen == true {
+                s.title = o.str("customTitle")
+                s.titleIsGenerated = true
+            }
         case "cost-state":
             if out.file.agent.isEmpty { try Unlogged.save(o, session: out.file.session, path: out.file.path, ts: s.last, out.db) }
         case "pr-link":
@@ -238,8 +252,11 @@ struct ClaudeAdapter: TranscriptAdapter {
         s.model = model
         s.contextWindow = Pricing.contextWindow(model: model)
         let u = m.obj("usage")
-        s.contextTokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce(0) { $0 + u.int($1) }
-        try usage(u, id: m.str("id"), model: model, ts: ts, skill: o.str("attributionSkill"), server: o.str("attributionMcpServer"), out: out)
+        s.contextTokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce(0) {
+            $0 + u.int($1)
+        }
+        try usage(
+            u, id: m.str("id"), model: model, ts: ts, skill: o.str("attributionSkill"), server: o.str("attributionMcpServer"), out: out)
     }
 
     private func usage(_ u: JSON, id: String, model: String, ts: Double, skill: String = "", server: String = "", out: Writer) throws {
@@ -260,7 +277,8 @@ struct ClaudeAdapter: TranscriptAdapter {
         switch o.str("subtype") {
         case "compact_boundary":
             let m = o.obj("compactMetadata")
-            let before = m.int("preTokens"), after = m.int("postTokens")
+            let before = m.int("preTokens")
+            let after = m.int("postTokens")
             s.compactions += 1
             s.contextTokens = after
             s.ledger.compacted(before: before, after: after)
@@ -293,10 +311,13 @@ struct ClaudeAdapter: TranscriptAdapter {
                 durationMS: a["durationMs"] == nil ? nil : a.int("durationMs"), line: line)
         }
         let group =
-            type.contains("skill") ? "Skills"
-            : type.hasPrefix("instructions") || type.contains("memory") ? "Instructions and memory"
-            : type.hasPrefix("mcp_") ? "MCP instructions"
-            : type.contains("file") || type.contains("directory") ? "Attached files" : "System reminders"
+            type.contains("skill")
+            ? "Skills"
+            : type.hasPrefix("instructions") || type.contains("memory")
+                ? "Instructions and memory"
+                : type.hasPrefix("mcp_")
+                    ? "MCP instructions"
+                    : type.contains("file") || type.contains("directory") ? "Attached files" : "System reminders"
         s.ledger.add(group, Parse.size(a))
     }
 }
@@ -455,7 +476,9 @@ struct AntigravityAdapter: TranscriptAdapter {
             let model = o.str("model")
             guard !model.isEmpty else { return }
             s.model = model
-            let input = o.int("input_tokens"), read = o.int("cache_read_tokens"), output = o.int("output_tokens")
+            let input = o.int("input_tokens")
+            let read = o.int("cache_read_tokens")
+            let output = o.int("output_tokens")
             s.contextTokens = input + read + output
             try out.usage(
                 id: "\(out.file.nativeID):\(step)", ts: ts, model: model, input: input, write: 0,

@@ -6,13 +6,19 @@ struct PromptsPanel: View {
     @Environment(Navigation.self) private var nav
     let prompts: [PromptCost]
     var body: some View {
-        Panel("Prompts that cost the most", symbol: "text.bubble") { ExportButton(report: "prompts") { ["days": 3650] } } content: {
+        Panel("Prompts that cost the most", symbol: "text.bubble") {
+            ExportButton(report: "prompts") { ["days": 3650] }
+        } content: {
             ForEach(prompts) { p in
-                Button { nav.open(session: p.session) } label: {
+                Button {
+                    nav.open(session: p.session)
+                } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(p.text).font(.callout).lineLimit(1)
-                            Text("\(p.text == p.sessionTitle ? p.client.name : p.sessionTitle) · \(Format.ms(p.seconds * 1000)) · \(Format.calls(p.calls))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(
+                                "\(p.text == p.sessionTitle ? p.client.name : p.sessionTitle) · \(Format.ms(p.seconds * 1000)) · \(Format.calls(p.calls))"
+                            ).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 6)
                         Text(Format.cost(p.cost)).font(.callout.monospacedDigit())
@@ -37,14 +43,16 @@ struct AddonsPanel: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(a.name).font(.callout).lineLimit(1)
-                        Text("\(a.kind.rawValue) · \(a.requests == 1 ? "1 request" : "\(a.requests.formatted()) requests")").font(.caption).foregroundStyle(.secondary)
+                        Text("\(a.kind.rawValue) · \(a.requests == 1 ? "1 request" : "\(a.requests.formatted()) requests")").font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 6)
                     Text(Format.cost(a.cost)).font(.callout.monospacedDigit())
                 }
                 .accessibilityElement(children: .combine)
             }
-            Text("The whole cost of the requests Claude Code marks with each. One with both counts twice.").font(.caption).foregroundStyle(.secondary)
+            Text("The whole cost of the requests Claude Code marks with each. One with both counts twice.").font(.caption).foregroundStyle(
+                .secondary)
         }
     }
 }
@@ -57,7 +65,8 @@ struct SessionPrompts: View {
     var body: some View {
         Table(prompts.sorted(using: order), sortOrder: $order) {
             TableColumn("Prompt", value: \.text) { Text($0.text).lineLimit(2).help($0.text) }.width(min: 220)
-            TableColumn("Sent", value: \.at) { Text($0.at.formatted(.dateTime.month().day().hour().minute())).foregroundStyle(.secondary) }.width(130)
+            TableColumn("Sent", value: \.at) { Text($0.at.formatted(.dateTime.month().day().hour().minute())).foregroundStyle(.secondary) }
+                .width(130)
             TableColumn("Took", value: \.seconds) { Text(Format.ms($0.seconds * 1000)).monospacedDigit() }.width(70)
             TableColumn("Calls", value: \.calls) { Text($0.calls.formatted()).monospacedDigit() }.width(50)
             TableColumn("Tokens", value: \.tokens) { Text(Format.tokens($0.tokens)).monospacedDigit() }.width(60)
@@ -66,7 +75,8 @@ struct SessionPrompts: View {
         .scrollContentBackground(.hidden)
         .overlay { if prompts.isEmpty { ContentUnavailableView("No prompts recorded", systemImage: "text.bubble") } }
         .safeAreaInset(edge: .bottom) {
-            Text("Each prompt carries everything up to the next one: subagents, and any wait for a permission.").font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            Text("Each prompt carries everything up to the next one: subagents, and any wait for a permission.").font(.caption)
+                .foregroundStyle(.secondary).padding(.top, 6)
         }
         .task(id: model.revision) {
             let s = session
@@ -74,7 +84,7 @@ struct SessionPrompts: View {
         }
     }
 }
-private extension PromptCost { var price: Double { cost ?? 0 } }
+extension PromptCost { fileprivate var price: Double { cost ?? 0 } }
 
 /// Links to a session's pull requests, with what led to each.
 struct PullsPanel: View {
@@ -92,7 +102,11 @@ struct PullsPanel: View {
                 .font(.callout)
             }
             if after >= 0.01 {
-                HStack { Text("Since the last one was opened"); Spacer(); Text(Format.cost(after)).monospacedDigit() }.font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Text("Since the last one was opened")
+                    Spacer()
+                    Text(Format.cost(after)).monospacedDigit()
+                }.font(.callout).foregroundStyle(.secondary)
             }
             Text("Each has the cost of this session's work since the one before it.").font(.caption).foregroundStyle(.secondary)
         }
@@ -108,15 +122,29 @@ struct RisksView: View {
         Table(risks) {
             TableColumn("When") { Text($0.at.formatted(.dateTime.month().day().hour().minute())).foregroundStyle(.secondary) }.width(130)
             TableColumn("Risk") { Text($0.kind.label) }.width(120)
-            TableColumn("What it ran or opened") { Text($0.what).font(.callout.monospaced()).lineLimit(1).help($0.what).textSelection(.enabled) }.width(min: 220)
-            TableColumn("Result") { r in Text(r.status == "error" ? "Failed or refused" : r.status == "running" ? "No result yet" : "Done").foregroundStyle(.secondary) }.width(110)
-            TableColumn("Session") { r in Button(r.sessionTitle) { nav.open(session: r.session) }.buttonStyle(.link).lineLimit(1) }.width(min: 120)
+            TableColumn("What it ran or opened") {
+                Text($0.what).font(.callout.monospaced()).lineLimit(1).help($0.what).textSelection(.enabled)
+            }.width(min: 220)
+            TableColumn("Result") { r in
+                Text(r.status == "error" ? "Failed or refused" : r.status == "running" ? "No result yet" : "Done").foregroundStyle(
+                    .secondary)
+            }.width(110)
+            TableColumn("Session") { r in Button(r.sessionTitle) { nav.open(session: r.session) }.buttonStyle(.link).lineLimit(1) }.width(
+                min: 120)
         }
         .scrollContentBackground(.hidden)
-        .overlay { if risks.isEmpty { ContentUnavailableView("Nothing risky found", systemImage: "checkmark.shield", description: Text("No call in this range looks like one of these.")) } }
+        .overlay {
+            if risks.isEmpty {
+                ContentUnavailableView(
+                    "Nothing risky found", systemImage: "checkmark.shield",
+                    description: Text("No call in this range looks like one of these."))
+            }
+        }
         .safeAreaInset(edge: .bottom) {
-            Text("Found by the shape of each call: deleting, discarding git work, running a download, opening secrets. It can miss some and flag harmless ones, and it stops nothing.")
-                .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            Text(
+                "Found by the shape of each call: deleting, discarding git work, running a download, opening secrets. It can miss some and flag harmless ones, and it stops nothing."
+            )
+            .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
         }
         .task(id: ReloadKey(input: since.timeIntervalSince1970.rounded(.down) / 60, revision: model.revision)) {
             let s = since
@@ -134,8 +162,10 @@ struct MarkButtons: View {
     @State private var note = ""
     var body: some View {
         HStack(spacing: 4) {
-            Button(session.mark.pinned ? "Unpin" : "Pin", systemImage: session.mark.pinned ? "pin.fill" : "pin") { model.togglePin(session) }
-                .help(session.mark.pinned ? "Unpin this session" : "Keep this session at the top of the list")
+            Button(session.mark.pinned ? "Unpin" : "Pin", systemImage: session.mark.pinned ? "pin.fill" : "pin") {
+                model.togglePin(session)
+            }
+            .help(session.mark.pinned ? "Unpin this session" : "Keep this session at the top of the list")
             Button("Tags and note", systemImage: session.mark.tags.isEmpty && session.mark.note.isEmpty ? "tag" : "tag.fill") {
                 (tags, note) = (session.mark.tags.joined(separator: ", "), session.mark.note)
                 open = true
@@ -166,7 +196,9 @@ struct TagRow: View {
     let tags: [String]
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(tags.prefix(4), id: \.self) { Text($0).font(.caption2).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(.quaternary)) }
+            ForEach(tags.prefix(4), id: \.self) {
+                Text($0).font(.caption2).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(.quaternary))
+            }
             if tags.count > 4 { Text("+\(tags.count - 4)").font(.caption2).foregroundStyle(.secondary) }
         }
     }
@@ -192,7 +224,8 @@ struct HistorySection: View {
                     Button("Delete Sessions…") { confirming = true }.disabled((found?.sessions ?? 0) == 0 || model.isDeletingHistory)
                 }
             } label: {
-                Text(found == nil ? "Counting" : found!.sessions == 0 ? "No sessions are that old" : "\(count), \(Format.cost(found!.cost))")
+                Text(
+                    found == nil ? "Counting" : found!.sessions == 0 ? "No sessions are that old" : "\(count), \(Format.cost(found!.cost))")
                 Text("Pinned and open sessions stay.")
             }
             if let error { Text(error).foregroundStyle(Palette.critical) }
@@ -206,9 +239,13 @@ struct HistorySection: View {
             bytes = model.store?.historyBytes ?? 0
         }
         .confirmationDialog("Delete \(count)?", isPresented: $confirming) {
-            Button("Delete \(count)", role: .destructive) { if let found { Task { error = await model.deleteHistory(before: found.before) } } }
+            Button("Delete \(count)", role: .destructive) {
+                if let found { Task { error = await model.deleteHistory(before: found.before) } }
+            }
         } message: {
-            Text("Their events, saved conversations, tags and notes are deleted, and their cost leaves every total. This can't be undone. The agents' own files are not touched.")
+            Text(
+                "Their events, saved conversations, tags and notes are deleted, and their cost leaves every total. This can't be undone. The agents' own files are not touched."
+            )
         }
     }
 }
@@ -222,7 +259,12 @@ struct SelfCheckPage: View {
     var body: some View {
         Form {
             if failed {
-                LabeledContent { Button("Check Again") { Task { await run() } } } label: { Text("The history could not be read"); Text("The database may be damaged or in use.") }
+                LabeledContent {
+                    Button("Check Again") { Task { await run() } }
+                } label: {
+                    Text("The history could not be read")
+                    Text("The database may be damaged or in use.")
+                }
             } else if let check {
                 Section("App") { ForEach(check.app) { row($0) } }
                 Section("Agents on this Mac") {
@@ -239,23 +281,37 @@ struct SelfCheckPage: View {
                         }
                     } label: {
                         Text("For a bug report")
-                        Text("What is shown here, with the versions of this app and macOS. No names, folders or conversations. Nothing is sent.")
+                        Text(
+                            "What is shown here, with the versions of this app and macOS. No names, folders or conversations. Nothing is sent."
+                        )
                     }
                 }
-            } else { HStack { ProgressView().controlSize(.small); Text("Checking").foregroundStyle(.secondary) } }
+            } else {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Checking").foregroundStyle(.secondary)
+                }
+            }
         }
         .formStyle(.grouped).fixedSize(horizontal: false, vertical: true)
         .task { await run() }
     }
     private func row(_ l: SelfCheck.Line) -> some View {
         LabeledContent {
-            Label(l.state.rawValue, systemImage: l.state == .good ? "checkmark.circle.fill" : l.state == .note ? "info.circle" : "exclamationmark.triangle.fill")
-                .foregroundStyle(l.state == .good ? Palette.good : l.state == .note ? Color.secondary : Palette.warning)
-        } label: { Text(l.name); Text(l.text) }
+            Label(
+                l.state.rawValue,
+                systemImage: l.state == .good ? "checkmark.circle.fill" : l.state == .note ? "info.circle" : "exclamationmark.triangle.fill"
+            )
+            .foregroundStyle(l.state == .good ? Palette.good : l.state == .note ? Color.secondary : Palette.warning)
+        } label: {
+            Text(l.name)
+            Text(l.text)
+        }
     }
     private func run() async {
         copied = false
-        let (files, notices) = (model.progress.failures.count, model.allFormatNotices), home = ProcessInfo.processInfo.environment["AGENTMON_HOME"]
+        let (files, notices) = (model.progress.failures.count, model.allFormatNotices)
+        let home = ProcessInfo.processInfo.environment["AGENTMON_HOME"]
         check = await model.query { try SelfCheck.run($0, home: home, unreadable: files, notices: notices) }
         failed = check == nil
     }

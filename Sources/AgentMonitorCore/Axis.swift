@@ -7,7 +7,8 @@ public enum Axis {
         guard value > 0, value.isFinite else { return 1 }
         var unit = 1.0
         if binary { while value >= unit * 1024 { unit *= 1024 } }
-        let v = value / unit, power = pow(10, floor(log10(v)))
+        let v = value / unit
+        let power = pow(10, floor(log10(v)))
         let step = [1, 1.5, 2, 3, 4, 5, 6, 8, 10].first { v <= $0 * power * 1.000001 } ?? 10
         return step * power * unit
     }
@@ -36,7 +37,8 @@ public enum Axis {
 
     /// The bucket that holds `date`.
     public static func index(of date: Date, in buckets: [DateInterval]) -> Int? {
-        var low = 0, high = buckets.count
+        var low = 0
+        var high = buckets.count
         while low < high {
             let mid = (low + high) / 2
             if buckets[mid].end <= date { low = mid + 1 } else { high = mid }

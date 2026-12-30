@@ -5,14 +5,21 @@ import Foundation
 public enum QuickFind {
     public static func score(_ query: String, title: String, detail: String = "") -> Int? {
         func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
-        let title = fold(title), detail = fold(detail)
+        let title = fold(title)
+        let detail = fold(detail)
         var total = 0
         for word in fold(query).split(whereSeparator: \.isWhitespace) {
-            if title.hasPrefix(word) { total += 4 }
-            else if title.contains(" " + word) { total += 3 }
-            else if title.contains(word) { total += 2 }
-            else if detail.contains(word) { total += 1 }
-            else { return nil }
+            if title.hasPrefix(word) {
+                total += 4
+            } else if title.contains(" " + word) {
+                total += 3
+            } else if title.contains(word) {
+                total += 2
+            } else if detail.contains(word) {
+                total += 1
+            } else {
+                return nil
+            }
         }
         return total
     }

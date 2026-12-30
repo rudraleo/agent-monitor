@@ -90,14 +90,16 @@ import WidgetKit
         didSet { if !Self.isTestRun { UserDefaults.standard.set(try? JSONEncoder().encode(newRelease), forKey: "newRelease") } }
     }
     private static func savedRelease() -> Release? {
-        guard !isTestRun, let d = UserDefaults.standard.data(forKey: "newRelease"), let r = try? JSONDecoder().decode(Release.self, from: d) else { return nil }
+        guard !isTestRun, let d = UserDefaults.standard.data(forKey: "newRelease"), let r = try? JSONDecoder().decode(Release.self, from: d)
+        else { return nil }
         return r.isNewer(than: version) ? r : nil
     }
     /// One that was hidden is shown again when someone asks.
     @discardableResult func lookForUpdate(showsHidden: Bool = true) async throws -> Release {
         let r = try await Release.fetch()
         if !Self.isTestRun { UserDefaults.standard.set(Date.now, forKey: "lookedForUpdates") }
-        newRelease = r.isNewer(than: Self.version) && (showsHidden || UserDefaults.standard.string(forKey: "hiddenRelease") != r.version) ? r : nil
+        newRelease =
+            r.isNewer(than: Self.version) && (showsHidden || UserDefaults.standard.string(forKey: "hiddenRelease") != r.version) ? r : nil
         return r
     }
     func hide(_ r: Release) {
@@ -105,7 +107,9 @@ import WidgetKit
         newRelease = nil
     }
     private func lookForUpdateDaily() async {
-        guard looksForUpdates, !Self.isTestRun, (UserDefaults.standard.object(forKey: "lookedForUpdates") as? Date ?? .distantPast).timeIntervalSinceNow < -86400 else { return }
+        guard looksForUpdates, !Self.isTestRun,
+            (UserDefaults.standard.object(forKey: "lookedForUpdates") as? Date ?? .distantPast).timeIntervalSinceNow < -86400
+        else { return }
         _ = try? await lookForUpdate(showsHidden: false)
     }
 
@@ -122,17 +126,21 @@ import WidgetKit
         sessions = withNewMarks(sessions)
         Task {
             guard let store else { return }
-            do { try await offMainThrowing { try store.setMark(m, session: session) } } catch { self.error = "This could not be saved: \(error.localizedDescription)" }
+            do { try await offMainThrowing { try store.setMark(m, session: session) } } catch {
+                self.error = "This could not be saved: \(error.localizedDescription)"
+            }
         }
     }
     /// Marks set since the app was opened. A list read a moment before one was set still has the old one.
     @ObservationIgnored private var newMarks: [String: SessionMark] = [:]
     private func withNewMarks(_ rows: [SessionRow]) -> [SessionRow] {
-        newMarks.isEmpty ? rows : rows.map { s in
-            var s = s
-            s.mark = newMarks[s.id] ?? s.mark
-            return s
-        }
+        newMarks.isEmpty
+            ? rows
+            : rows.map { s in
+                var s = s
+                s.mark = newMarks[s.id] ?? s.mark
+                return s
+            }
     }
     var openSessions: Set<String> { Set(sessions.filter { $0.status != .ended }.map(\.id)) }
     private(set) var isDeletingHistory = false
@@ -141,7 +149,8 @@ import WidgetKit
         guard let store else { return nil }
         isDeletingHistory = true
         defer { isDeletingHistory = false }
-        let keep = openSessions, planSince = account?.assumedFrom
+        let keep = openSessions
+        let planSince = account?.assumedFrom
         do {
             base = try await offMainThrowing {
                 try store.deleteHistory(before: date, keep: keep)
@@ -231,7 +240,10 @@ import WidgetKit
         for (id, s) in now {
             let before = statuses[id]
             if s == .working, before != .working, before != .needsYou { Sounds.play(.started) }
-            if before == .working, s == .idle || s == .standby || s == .ended { lastFinished = .now; Sounds.play(.finished) }
+            if before == .working, s == .idle || s == .standby || s == .ended {
+                lastFinished = .now
+                Sounds.play(.finished)
+            }
         }
     }
     /// True once every agent file has been read to its end.
@@ -275,7 +287,8 @@ import WidgetKit
     private(set) var budgets: [BudgetState] = []
 
     func countBudgets() async {
-        let all = alertSettings.budgets, plan = account?.assumedFrom
+        let all = alertSettings.budgets
+        let plan = account?.assumedFrom
         let s = await query { store in try all.map { try store.state($0, planSince: plan) } } ?? []
         if s != budgets { budgets = s }
         let l = await query { try $0.limits() } ?? []
@@ -296,7 +309,9 @@ import WidgetKit
         }
         if on != hooksOn { hooksOn = on }
         if present != agentsPresent { agentsPresent = present }
-        let found = await offMain { Presence.found(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }.union(sessions.map(\.client)).union(processes.map(\.client))
+        let found = await offMain { Presence.found(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }.union(
+            sessions.map(\.client)
+        ).union(processes.map(\.client))
         if found != detected { detected = found }
         let reads = await offMain { Self.hookSetup.readsLimits }
         if reads != readsLimits { readsLimits = reads }
@@ -305,13 +320,17 @@ import WidgetKit
     /// For pictures of the app.
     func showExampleBudgets() async {
         guard AppModel.isTestRun else { return }
-        var all = Budget(), one = Budget()
+        var all = Budget()
+        var one = Budget()
         (all.amount, one.amount, one.period) = (4000, 150, .week)
         one.client = .claudeCode
         alertSettings.budgets = [all, one]
-        _ = await query { try $0.save([
-            PlanLimit(client: .claudeCode, minutes: 300, used: 62, resets: .now + 2.6 * 3600, at: .now), PlanLimit(client: .claudeCode, minutes: 10080, used: 31, resets: .now + 4 * 86400, at: .now),
-        ]) }
+        _ = await query {
+            try $0.save([
+                PlanLimit(client: .claudeCode, minutes: 300, used: 62, resets: .now + 2.6 * 3600, at: .now),
+                PlanLimit(client: .claudeCode, minutes: 10080, used: 31, resets: .now + 4 * 86400, at: .now),
+            ])
+        }
         await countBudgets()
     }
     /// For pictures of the app: two invented questions, until the next look at the processes.
@@ -359,7 +378,11 @@ import WidgetKit
         guard !fired.isEmpty else { return }
         fired.forEach(alerts.post)
         if !AppModel.isTestRun { webhooks.send(fired, store: store) }
-        if fired.contains(where: { $0.kind == .needsYou }) { Sounds.play(.needsYou) } else if fired.contains(where: { [.failures, .stuck, .loop].contains($0.kind) }) { Sounds.play(.failed) }
+        if fired.contains(where: { $0.kind == .needsYou }) {
+            Sounds.play(.needsYou)
+        } else if fired.contains(where: { [.failures, .stuck, .loop].contains($0.kind) }) {
+            Sounds.play(.failed)
+        }
         _ = await query { try $0.record(fired) }
         await alertsDidChange()
     }
@@ -405,7 +428,9 @@ import WidgetKit
     /// Returns what went wrong, if anything. The key stays in the Keychain when this is turned off.
     func setEncryptsConversations(_ on: Bool) async -> String? {
         guard let store, !Self.isTestRun else { return "This is a test run, which leaves the Keychain alone." }
-        do { try await offMainThrowing { try store.encryptConversations(on ? Vault.makeKey() : nil) } } catch { return error.localizedDescription }
+        do { try await offMainThrowing { try store.encryptConversations(on ? Vault.makeKey() : nil) } } catch {
+            return error.localizedDescription
+        }
         await unlockConversations(store)
         return nil
     }
@@ -424,10 +449,11 @@ import WidgetKit
         alerts.start()
         listen()
         byClient = await offMain {
-            Dictionary(uniqueKeysWithValues: AgentClient.allCases.compactMap { c in
-                let past = (try? store.samples(key: "client:\(c.rawValue)", since: .now.addingTimeInterval(-300))) ?? []
-                return past.isEmpty ? nil : (c, past)
-            })
+            Dictionary(
+                uniqueKeysWithValues: AgentClient.allCases.compactMap { c in
+                    let past = (try? store.samples(key: "client:\(c.rawValue)", since: .now.addingTimeInterval(-300))) ?? []
+                    return past.isEmpty ? nil : (c, past)
+                })
         }
         await checkHooks()
         Task { await indexLoop(store) }
@@ -497,18 +523,24 @@ import WidgetKit
 
     private func indexLoop(_ store: Store) async {
         let indexer = Indexer(store: store)
-        var listIsBehind = false, listRead = Date.distantPast, listTook = 0.0
+        var listIsBehind = false
+        var listRead = Date.distantPast
+        var listTook = 0.0
         while !Task.isCancelled {
             do {
                 if machinesChanged {
                     machinesChanged = false
-                    let all = machines, gone = removedMachines
+                    let all = machines
+                    let gone = removedMachines
                     try await offMainThrowing {
                         indexer.include(all, in: Machines())
                         for m in gone { try store.remove(m, from: Machines()) }
                     }
                     removedMachines.removeAll { gone.contains($0) }
-                    if !gone.isEmpty { base = await offMain { (try? store.sessions()) ?? [] }; historyChanged() }
+                    if !gone.isEmpty {
+                        base = await offMain { (try? store.sessions()) ?? [] }
+                        historyChanged()
+                    }
                 }
                 // Some agents' long text is saved while it is read.
                 store.setSavesFullText(keepsConversations)
@@ -519,7 +551,8 @@ import WidgetKit
                 if p.changed { listIsBehind = true }
                 // With years of history this takes a while, so the rest between is twenty times as long.
                 if listIsBehind, listRead.addingTimeInterval(listTook * 20) < .now {
-                    let planSince = account?.assumedFrom, began = Date()
+                    let planSince = account?.assumedFrom
+                    let began = Date()
                     base = try await offMainThrowing { try store.sessions(planSince: planSince) }
                     assignColors(try await offMainThrowing { try store.models() })
                     (listIsBehind, listRead, listTook) = (false, .now, Date().timeIntervalSince(began))
@@ -532,12 +565,58 @@ import WidgetKit
                     let looked = try await offMainThrowing { try store.saveFullText() }
                     isSavingConversations = looked == 400
                     if isSavingConversations { continue }
-                } else { isSavingConversations = false }
+                } else {
+                    isSavingConversations = false
+                }
             } catch {
                 self.error = "Reading agent history failed: \(error.localizedDescription)"
             }
             await pause()
         }
+    }
+
+    /// What the loop below keeps from one round to the next.
+    private struct Rounds {
+        private var last: [String: Date] = [:]
+        var counted = -1
+        var countedDay = Date.distantPast
+        var week: WeekSummary?
+        var failures: [String: Int] = [:]
+        var loops: [String: LoopSign] = [:]
+
+        /// True once every `seconds`, however long the pauses are.
+        mutating func due(_ what: String, _ seconds: Double) -> Bool {
+            let now = Date()
+            if let d = last[what], now.timeIntervalSince(d) < seconds - 0.5, now >= d { return false }
+            last[what] = now
+            return true
+        }
+    }
+
+    /// Today's totals, which are only counted when they can have changed.
+    private struct Counts: Sendable {
+        var totals: Store.Totals?
+        var billing: BillingSplit?
+        var failures: [String: Int]?
+        var loops: [String: LoopSign]?
+
+        init(_ store: Store, today: Date, now: Date, account: ClaudeAccount?) {
+            let recently = now.addingTimeInterval(-AlertSettings.failureWindow)
+            totals = try? store.totals(since: today)
+            billing = try? store.billing(since: today, planSince: account?.assumedFrom)
+            failures = try? store.failures(since: recently)
+            loops = try? store.loops(since: recently)
+        }
+    }
+
+    /// One look at the open sessions and what they use.
+    private struct Look: Sendable {
+        var sessions: [SessionRow]
+        var processes: [AgentProcess]
+        /// Questions whose session has gone on since.
+        var answered: [AttentionRequest]
+        var learnedBilling: Bool
+        var counts: Counts?
     }
 
     private func sampleLoop(_ store: Store) async {
@@ -546,110 +625,135 @@ import WidgetKit
         // AGENTMON_DEMO=<file> shows invented processes instead of this Mac's.
         let demo = AppModel.isTestRun ? ProcessInfo.processInfo.environment["AGENTMON_DEMO"] : nil
         if demo == nil { _ = await offMain { sampler.sample() } }
-        var last: [String: Date] = [:]
-        /// True once every `seconds`, however long the pauses are.
-        func due(_ what: String, _ seconds: Double) -> Bool {
-            let now = Date()
-            if let d = last[what], now.timeIntervalSince(d) < seconds - 0.5, now >= d { return false }
-            last[what] = now
-            return true
-        }
-        var counted = -1, countedDay = Date.distantPast
-        var week: WeekSummary?
-        var failures: [String: Int] = [:], loops: [String: LoopSign] = [:]
+        var rounds = Rounds()
         while !Task.isCancelled {
             await pause()
-            if viewsAreBehind, isWatched { viewsAreBehind = false; revision += 1 }
+            if viewsAreBehind, isWatched {
+                viewsAreBehind = false
+                revision += 1
+            }
             let base = self.base
-            let requests = self.requests, turns = self.turns
-            let record = due("record", 10)
-            let prune = due("prune", 3600)
+            let requests = self.requests
+            let turns = self.turns
+            let record = rounds.due("record", 10)
+            let prune = rounds.due("prune", 3600)
             // Today's totals only change with the history, the day, or slowly with time.
-            let changes = self.changes, today = Calendar.current.startOfDay(for: .now)
-            let slowly = due("totals", 30)
-            let count = slowly || changes != counted || today != countedDay
-            (counted, countedDay) = (changes, today)
-            if due("account", 60) { account = await offMain { ClaudeAccount.current() } }
+            let changes = self.changes
+            let today = Calendar.current.startOfDay(for: .now)
+            let slowly = rounds.due("totals", 30)
+            let count = slowly || changes != rounds.counted || today != rounds.countedDay
+            (rounds.counted, rounds.countedDay) = (changes, today)
+            if rounds.due("account", 60) { account = await offMain { ClaudeAccount.current() } }
             let account = self.account
-            let result = await offMain {
+            let look = await offMain {
                 let answered = requests.values.filter { (try? store.hasProgress(session: $0.session, since: $0.at)) == true }
                 let waiting = Set(requests.keys).subtracting(answered.map(\.session))
-                let joined = Live.join(sessions: base, processes: demo.map { Demo.processes($0) } ?? sampler.sample(), waiting: waiting, turns: turns)
+                let (sessions, processes) = Live.join(
+                    sessions: base, processes: demo.map { Demo.processes($0) } ?? sampler.sample(), waiting: waiting, turns: turns)
                 let now = Date()
-                if record {
-                    var values: [String: (cpu: Double, memory: Double, watts: Double)] = [:]
-                    values["all"] = joined.processes.reduce((0, 0, 0)) {
-                        ($0.0 + $1.cpu, $0.1 + Double($1.memory), $0.2 + $1.watts)
-                    }
-                    for s in joined.sessions where s.pid != nil {
-                        values[s.id] = (s.cpu, Double(s.memory), s.watts)
-                    }
-                    for (c, ps) in Dictionary(grouping: joined.processes, by: \.client) {
-                        values["client:\(c.rawValue)"] = ps.reduce((0, 0, 0)) { ($0.0 + $1.cpu, $0.1 + Double($1.memory), $0.2 + $1.watts) }
-                    }
-                    try? store.record(ts: now, values: values)
-                }
+                if record { try? store.record(ts: now, values: Self.resourceUse(sessions, processes)) }
                 if prune { try? store.pruneSamples(olderThan: now.addingTimeInterval(-14 * 86400)) }
-                let learned = record && watcher.observe(sessions: joined.sessions, processes: joined.processes, account: account, store: store)
-                guard count else { return (joined, answered, nil as Store.Totals?, nil as BillingSplit?, learned, nil as [String: Int]?, nil as [String: LoopSign]?) }
-                return (joined, answered, try? store.totals(since: today), try? store.billing(since: today, planSince: account?.assumedFrom), learned,
-                        try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow)),
-                        try? store.loops(since: now.addingTimeInterval(-AlertSettings.failureWindow)))
+                let learned = record && watcher.observe(sessions: sessions, processes: processes, account: account, store: store)
+                return Look(
+                    sessions: sessions, processes: processes, answered: answered, learnedBilling: learned,
+                    counts: count ? Counts(store, today: today, now: now, account: account) : nil)
             }
-            let joined = withNewMarks(result.0.sessions)
-            if sessions != joined {
-                sessions = joined
-                noticeChanges()
-                let w = sessions.filter { $0.status == .working }.count, a = sessions.filter { $0.status == .needsYou }.count
-                if w != working { working = w }
-                if a != asking { asking = a }
-            }
-            for r in result.1 { await answered(r) }
-            if processes != result.0.processes { processes = result.0.processes }
-            if let t = result.2, t != self.today { self.today = t }
-            if let b = result.3, b != todayBilling { todayBilling = b }
-            if let f = result.5 { failures = f }
-            if let l = result.6 { loops = l }
-            if count { await countBudgets() }
-            writeGlance()
-            if result.4 {
+            await show(look, rounds: &rounds)
+            if look.learnedBilling {
                 self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
                 historyChanged()
             }
-            var risks: [RiskRow] = []
-            if alertSettings.enabled.contains(.risky) { risks = await query { try $0.risks(since: .now.addingTimeInterval(-AlertSettings.failureWindow)) } ?? [] }
-            // From nine in the morning of the week's first day.
-            if alertSettings.enabled.contains(.weekly), historyIsCurrent, Calendar.current.component(.hour, from: .now) >= 9, due("week", 900) { week = await query { try $0.lastWeek() } ?? nil }
-            if due("update", 3600) { Task { await lookForUpdateDaily() } }
-            let readings = AlertEngine.readings(
-                sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
-                failures: failures, loops: loops, budgets: budgets, limits: limits, risks: risks, week: week, historyIsCurrent: historyIsCurrent)
-            await fire(engine.evaluate(readings, settings: alertSettings))
-            if due("health", 60) {
-                await checkHooks()
-                let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
-                let checks = Health.checks(f, open: live, unseen: unseenAlerts)
-                if checks != health { health = checks }
-                let since = Self.formatsSince, m = await query { try $0.formatNotices(since: since) } ?? []
-                if m != missing { missing = m }
-            }
-            now = ResourceSample(
-                ts: .now, cpu: processes.reduce(0) { $0 + $1.cpu },
-                memory: processes.reduce(0) { $0 + Double($1.memory) }, watts: processes.reduce(0) { $0 + $1.watts })
-            if record {
-                let cutoff = Date.now.addingTimeInterval(-3600)
-                recent.append(now)
-                recent.removeAll { $0.ts < cutoff }
-                let groups = Dictionary(grouping: processes, by: \.client)
-                for c in AgentClient.allCases {
-                    // An agent that is not running has no reading, which is different from zero.
-                    if let ps = groups[c] {
-                        byClient[c, default: []].append(ResourceSample(
-                            ts: now.ts, cpu: ps.reduce(0) { $0 + $1.cpu }, memory: ps.reduce(0) { $0 + Double($1.memory) },
-                            watts: ps.reduce(0) { $0 + $1.watts }))
-                        byClient[c]?.removeAll { $0.ts < now.ts.addingTimeInterval(-300) }
-                    } else { byClient[c] = nil }
-                }
+            await checkAlerts(rounds: &rounds)
+            if rounds.due("health", 60) { await checkHealth() }
+            keepReading(record: record)
+        }
+    }
+
+    /// CPU, memory and power of everything together, each open session and each agent.
+    private nonisolated static func resourceUse(
+        _ sessions: [SessionRow], _ processes: [AgentProcess]
+    ) -> [String: (cpu: Double, memory: Double, watts: Double)] {
+        func sum(_ ps: [AgentProcess]) -> (cpu: Double, memory: Double, watts: Double) {
+            ps.reduce((0, 0, 0)) { ($0.0 + $1.cpu, $0.1 + Double($1.memory), $0.2 + $1.watts) }
+        }
+        var values = ["all": sum(processes)]
+        for s in sessions where s.pid != nil { values[s.id] = (s.cpu, Double(s.memory), s.watts) }
+        for (c, ps) in Dictionary(grouping: processes, by: \.client) { values["client:\(c.rawValue)"] = sum(ps) }
+        return values
+    }
+
+    /// Only what differs is set, as every change draws views again.
+    private func show(_ look: Look, rounds: inout Rounds) async {
+        let joined = withNewMarks(look.sessions)
+        if sessions != joined {
+            sessions = joined
+            noticeChanges()
+            let w = sessions.filter { $0.status == .working }.count
+            let a = sessions.filter { $0.status == .needsYou }.count
+            if w != working { working = w }
+            if a != asking { asking = a }
+        }
+        for r in look.answered { await answered(r) }
+        if processes != look.processes { processes = look.processes }
+        if let counts = look.counts {
+            if let t = counts.totals, t != today { today = t }
+            if let b = counts.billing, b != todayBilling { todayBilling = b }
+            if let f = counts.failures { rounds.failures = f }
+            if let l = counts.loops { rounds.loops = l }
+            await countBudgets()
+        }
+        writeGlance()
+    }
+
+    private func checkAlerts(rounds: inout Rounds) async {
+        var risks: [RiskRow] = []
+        if alertSettings.enabled.contains(.risky) {
+            risks = await query { try $0.risks(since: .now.addingTimeInterval(-AlertSettings.failureWindow)) } ?? []
+        }
+        // From nine in the morning of the week's first day.
+        if alertSettings.enabled.contains(.weekly), historyIsCurrent, Calendar.current.component(.hour, from: .now) >= 9,
+            rounds.due("week", 900)
+        {
+            rounds.week = await query { try $0.lastWeek() } ?? nil
+        }
+        if rounds.due("update", 3600) { Task { await lookForUpdateDaily() } }
+        let readings = AlertEngine.readings(
+            sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
+            failures: rounds.failures, loops: rounds.loops, budgets: budgets, limits: limits, risks: risks, week: rounds.week,
+            historyIsCurrent: historyIsCurrent)
+        await fire(engine.evaluate(readings, settings: alertSettings))
+    }
+
+    private func checkHealth() async {
+        await checkHooks()
+        let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
+        let checks = Health.checks(f, open: live, unseen: unseenAlerts)
+        if checks != health { health = checks }
+        let since = Self.formatsSince
+        let m = await query { try $0.formatNotices(since: since) } ?? []
+        if m != missing { missing = m }
+    }
+
+    /// Keeps the last hour of readings, and the last five minutes of each agent.
+    private func keepReading(record: Bool) {
+        func reading(_ ts: Date, _ ps: [AgentProcess]) -> ResourceSample {
+            ResourceSample(
+                ts: ts, cpu: ps.reduce(0) { $0 + $1.cpu }, memory: ps.reduce(0) { $0 + Double($1.memory) },
+                watts: ps.reduce(0) { $0 + $1.watts })
+        }
+        now = reading(.now, processes)
+        guard record else { return }
+        let cutoff = Date.now.addingTimeInterval(-3600)
+        recent.append(now)
+        recent.removeAll { $0.ts < cutoff }
+        let groups = Dictionary(grouping: processes, by: \.client)
+        for c in AgentClient.allCases {
+            // An agent that is not running has no reading, which is different from zero.
+            if let ps = groups[c] {
+                byClient[c, default: []].append(reading(now.ts, ps))
+                byClient[c]?.removeAll { $0.ts < now.ts.addingTimeInterval(-300) }
+            } else {
+                byClient[c] = nil
             }
         }
     }
@@ -690,9 +794,15 @@ import WidgetKit
     }
     var currentGlance: Glance {
         var g = Glance()
-        let waits = sessions.filter { $0.status == .needsYou || $0.status == .idle }.sorted { ($0.status == .needsYou ? 0 : 1, $1.last) < ($1.status == .needsYou ? 0 : 1, $0.last) }
-        (g.at, g.working, g.costToday, g.chargesToday, g.tokensToday) = (.now, working, today.cost, todayBilling.total - todayBilling.subscription, today.tokens)
-        g.waiting = waits.prefix(50).map { Glance.Item(title: String($0.title.prefix(200)), project: $0.project, agent: $0.client.name, asks: $0.status == .needsYou) }
+        let waits = sessions.filter { $0.status == .needsYou || $0.status == .idle }.sorted {
+            ($0.status == .needsYou ? 0 : 1, $1.last) < ($1.status == .needsYou ? 0 : 1, $0.last)
+        }
+        (g.at, g.working, g.costToday, g.chargesToday, g.tokensToday) = (
+            .now, working, today.cost, todayBilling.total - todayBilling.subscription, today.tokens
+        )
+        g.waiting = waits.prefix(50).map {
+            Glance.Item(title: String($0.title.prefix(200)), project: $0.project, agent: $0.client.name, asks: $0.status == .needsYou)
+        }
         return g
     }
 

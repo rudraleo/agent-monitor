@@ -26,7 +26,9 @@ public enum Live {
     public static func join(
         sessions: [SessionRow], processes: [AgentProcess], waiting: Set<String> = [], turns: [String: TurnReport] = [:], now: Date = Date()
     ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
-        var joined = join(sessions: sessions, processes: processes, registry: registry(), hasRegistry: FileManager.default.fileExists(atPath: home + "/.claude/sessions"), turns: turns, now: now)
+        var joined = join(
+            sessions: sessions, processes: processes, registry: registry(),
+            hasRegistry: FileManager.default.fileExists(atPath: home + "/.claude/sessions"), turns: turns, now: now)
         for i in joined.sessions.indices where waiting.contains(joined.sessions[i].id) && joined.sessions[i].status != .ended {
             joined.sessions[i].status = .needsYou
         }
@@ -34,7 +36,8 @@ public enum Live {
     }
 
     static func join(
-        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], hasRegistry: Bool = false, turns: [String: TurnReport] = [:], now: Date
+        sessions: [SessionRow], processes: [AgentProcess], registry: [Registered], hasRegistry: Bool = false,
+        turns: [String: TurnReport] = [:], now: Date
     ) -> (sessions: [SessionRow], processes: [AgentProcess]) {
         var sessions = sessions
         var owner: [Int32: String] = [:]
@@ -88,7 +91,9 @@ public enum Live {
             guard let id = owner[r.pid], let i = index[id] else { continue }
             sessions[i].inBackground = !r.job.isEmpty
             // Only while the other one is open: after that, this is where to go on.
-            guard !r.movedTo.isEmpty, let to = registry.first(where: { $0.job == r.movedTo }).flatMap({ owner[$0.pid] }), to != id else { continue }
+            guard !r.movedTo.isEmpty, let to = registry.first(where: { $0.job == r.movedTo }).flatMap({ owner[$0.pid] }), to != id else {
+                continue
+            }
             sessions[i].movedTo = to
             // Known here even when no tool call was copied.
             if let c = index[to], sessions[c].parent == nil { sessions[c].parent = id }

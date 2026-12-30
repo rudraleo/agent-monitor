@@ -36,16 +36,21 @@ struct DashboardView: View {
                     if series.isEmpty, byAgent.isEmpty {
                         Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80)
                     } else if wide {
-                        HStack(spacing: Self.gap) { flow; usage }
-                            .environment(\.panelFills, true)
-                            .frame(minHeight: 330, maxHeight: showsActivity ? 420 : .infinity)
-                            .layoutPriority(1)
+                        HStack(spacing: Self.gap) {
+                            flow
+                            usage
+                        }
+                        .environment(\.panelFills, true)
+                        .frame(minHeight: 330, maxHeight: showsActivity ? 420 : .infinity)
+                        .layoutPriority(1)
                     } else {
                         flow
                         usage
                     }
                     // A few rows, and more only once the charts are as tall as is useful.
-                    if showsActivity, !activity.isEmpty { latest.environment(\.panelFills, true).frame(minHeight: 240, maxHeight: .infinity) }
+                    if showsActivity, !activity.isEmpty {
+                        latest.environment(\.panelFills, true).frame(minHeight: 240, maxHeight: .infinity)
+                    }
                 }
                 if !model.live.isEmpty || !tools.isEmpty {
                     VStack(spacing: Self.gap) {
@@ -60,14 +65,21 @@ struct DashboardView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .orNothingYet(model.isEmpty)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            viewport = $0
+        }
         .task(id: range) { await followResources() }
         .task(id: ReloadKey(input: "\(range)\(showsActivity)\(minute)", revision: model.revision)) {
             let r = range
             // Equal results are not assigned, so nothing is drawn again for them.
             let since = r.since
             let series = await model.query { try $0.usageSeries(since: since, bucket: r.bucket, metric: .cost) } ?? []
-            let tokens = await model.query { Self.buckets(try $0.usageSeries(since: since, bucket: r.bucket, metric: .total), since: since, size: r.bucket) } ?? []
+            let tokens =
+                await model.query {
+                    Self.buckets(try $0.usageSeries(since: since, bucket: r.bucket, metric: .total), since: since, size: r.bucket)
+                } ?? []
             guard !Task.isCancelled else { return }
             if series != self.series { self.series = series }
             if tokens != self.tokens { self.tokens = tokens }
@@ -82,12 +94,13 @@ struct DashboardView: View {
             let byProject = await model.query { try $0.usage(since: r.since, by: .project) } ?? []
             if byProject != self.byProject { self.byProject = byProject }
             guard showsActivity else { return }
-            let activity: [EventRow] = await model.query { store in
-                var f = Store.EventFilter()
-                f.kinds = [.prompt, .reply, .tool, .plan, .compaction, .error]
-                f.limit = 40
-                return try store.events(f)
-            } ?? []
+            let activity: [EventRow] =
+                await model.query { store in
+                    var f = Store.EventFilter()
+                    f.kinds = [.prompt, .reply, .tool, .plan, .compaction, .error]
+                    f.limit = 40
+                    return try store.events(f)
+                } ?? []
             if activity != self.activity { self.activity = activity }
         }
     }
@@ -118,25 +131,35 @@ struct DashboardView: View {
 
     @ViewBuilder private var usage: some View {
         if !series.isEmpty {
-            UsageChartPanel(title: "Usage at API prices, by model", points: series, from: from, bucket: loaded.bucket, metric: .cost) { nav.page = .usage }
+            UsageChartPanel(title: "Usage at API prices, by model", points: series, from: from, bucket: loaded.bucket, metric: .cost) {
+                nav.page = .usage
+            }
         }
     }
 
     @ViewBuilder private var flow: some View {
-        let sources = FlowItem.top(byAgent.map { g in
-            let client = AgentClient.allCases.first { $0.name == g.name }
-            return FlowItem(name: g.name, value: Double(g.tokens), symbol: client?.symbol ?? "terminal", tint: client?.tint ?? Palette.other)
-        })
+        let sources = FlowItem.top(
+            byAgent.map { g in
+                let client = AgentClient.allCases.first { $0.name == g.name }
+                return FlowItem(
+                    name: g.name, value: Double(g.tokens), symbol: client?.symbol ?? "terminal", tint: client?.tint ?? Palette.other)
+            })
         // Folders can share a last name, so the ones that do keep their full path.
         let names = Dictionary(grouping: byProject) { ($0.name as NSString).lastPathComponent }
-        let targets = FlowItem.top(byProject.map { g in
-            let short = (g.name as NSString).lastPathComponent
-            return FlowItem(name: g.name == "~" ? "Home folder" : names[short]?.count == 1 ? short : g.name, value: Double(g.tokens), symbol: "folder", tint: Palette.blue)
-        })
+        let targets = FlowItem.top(
+            byProject.map { g in
+                let short = (g.name as NSString).lastPathComponent
+                return FlowItem(
+                    name: g.name == "~" ? "Home folder" : names[short]?.count == 1 ? short : g.name, value: Double(g.tokens),
+                    symbol: "folder", tint: Palette.blue)
+            })
         if !sources.isEmpty {
-            Panel("Where tokens go", symbol: "point.3.connected.trianglepath.dotted") { DetailsLink { nav.page = .usage } } content: {
-                FlowDiagram(sources: sources, targets: targets, symbol: "laptopcomputer",
-                            title: Format.tokens(byAgent.reduce(0) { $0 + $1.tokens }), detail: "tokens")
+            Panel("Where tokens go", symbol: "point.3.connected.trianglepath.dotted") {
+                DetailsLink { nav.page = .usage }
+            } content: {
+                FlowDiagram(
+                    sources: sources, targets: targets, symbol: "laptopcomputer",
+                    title: Format.tokens(byAgent.reduce(0) { $0 + $1.tokens }), detail: "tokens")
                 Text("Agents on the left, project folders on the right. Includes context read again from cache on every request.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -144,18 +167,29 @@ struct DashboardView: View {
     }
 
     private var latest: some View {
-        Panel("Latest activity", symbol: "list.bullet") { DetailsLink { nav.page = .activity } } content: {
+        Panel("Latest activity", symbol: "list.bullet") {
+            DetailsLink { nav.page = .activity }
+        } content: {
             FittedRows(items: activity, rowHeight: 30, minimum: 3) { e in
-                Button { nav.open(session: e.session) } label: { ActivityLine(event: e) }.buttonStyle(.plain)
+                Button {
+                    nav.open(session: e.session)
+                } label: {
+                    ActivityLine(event: e)
+                }.buttonStyle(.plain)
             }
         }
     }
 
     private var topTools: some View {
-        Panel("Most used tools", symbol: "wrench.and.screwdriver") { DetailsLink { nav.page = .tools } } content: {
+        Panel("Most used tools", symbol: "wrench.and.screwdriver") {
+            DetailsLink { nav.page = .tools }
+        } content: {
             let most = Double(tools.first?.calls ?? 1)
             FittedRows(items: Array(tools.prefix(30)), rowHeight: 33, minimum: 8) { t in
-                Button { nav.tool = t.name; nav.page = .tools } label: {
+                Button {
+                    nav.tool = t.name
+                    nav.page = .tools
+                } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(t.shortName).lineLimit(1)
@@ -195,8 +229,12 @@ private struct DashboardHeader: View {
             Spacer()
             if !model.health.isEmpty {
                 let score = Health.score(model.health)
-                Button { nav.page = .activity } label: { Pill(text: "Health \(score)", tint: HealthLevel.tint(score)) }
-                    .buttonStyle(.plain).help("\(HealthLevel.word(score)), over the last 7 days. See what it is made of.").padding(.trailing, 6)
+                Button {
+                    nav.page = .activity
+                } label: {
+                    Pill(text: "Health \(score)", tint: HealthLevel.tint(score))
+                }
+                .buttonStyle(.plain).help("\(HealthLevel.word(score)), over the last 7 days. See what it is made of.").padding(.trailing, 6)
             }
             RangePicker(range: $range)
         }
@@ -220,19 +258,34 @@ private struct DashboardCards: View {
         return VStack(spacing: DashboardView.gap) {
             HStack(spacing: DashboardView.gap) {
                 MetricCard(label: "Working", value: "\(working)", detail: "of \(model.live.count) open", tint: Palette.good)
-                MetricCard(label: "Tool calls today", value: model.today.toolCalls.formatted(), detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
-                MetricCard(label: "API charges today", value: Format.cost(billing.api), detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
-                if hasPlan { MetricCard(label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices", tint: Palette.magenta) }
+                MetricCard(
+                    label: "Tool calls today", value: model.today.toolCalls.formatted(),
+                    detail: "\(model.today.toolErrors.formatted()) failed", tint: Palette.blue)
+                MetricCard(
+                    label: "API charges today", value: Format.cost(billing.api),
+                    detail: billing.unknown > 0.005 ? "\(Format.cost(billing.unknown)) not known" : "estimated", tint: Palette.cost)
+                if hasPlan {
+                    MetricCard(
+                        label: "Covered by plan", value: Format.cost(billing.subscription), detail: "today, at API prices",
+                        tint: Palette.magenta)
+                }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DashboardView.gap), count: 4), spacing: DashboardView.gap) {
-            MetricCard(label: "Tokens", value: Format.tokens(Int(tokens.reduce(0) { $0 + $1.tokens })), detail: range.phrase, tint: Palette.tokens,
-                       chart: TrendChart(times: tokens.map(\.start.timeIntervalSince1970), values: tokens.map(\.tokens), measure: .tokens, tint: Palette.tokens, height: chartHeight, bucket: range.bucket))
-            MetricCard(label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, now", tint: Palette.cpu,
-                       chart: TrendChart(samples: resources, \.cpu, measure: .cpu, tint: Palette.cpu, height: chartHeight))
-            MetricCard(label: "Memory", value: Format.bytes(UInt64(now.memory)), detail: "now", tint: Palette.memory,
-                       chart: TrendChart(samples: resources, \.memory, measure: .memory, tint: Palette.memory, height: chartHeight))
-            MetricCard(label: "Power", value: Format.watts(now.watts), detail: "CPU energy, now", tint: Palette.power,
-                       chart: TrendChart(samples: resources, \.watts, measure: .power, tint: Palette.power, height: chartHeight))
+                MetricCard(
+                    label: "Tokens", value: Format.tokens(Int(tokens.reduce(0) { $0 + $1.tokens })), detail: range.phrase,
+                    tint: Palette.tokens,
+                    chart: TrendChart(
+                        times: tokens.map(\.start.timeIntervalSince1970), values: tokens.map(\.tokens), measure: .tokens,
+                        tint: Palette.tokens, height: chartHeight, bucket: range.bucket))
+                MetricCard(
+                    label: "CPU", value: Format.cpu(now.cpu), detail: "of one core, now", tint: Palette.cpu,
+                    chart: TrendChart(samples: resources, \.cpu, measure: .cpu, tint: Palette.cpu, height: chartHeight))
+                MetricCard(
+                    label: "Memory", value: Format.bytes(UInt64(now.memory)), detail: "now", tint: Palette.memory,
+                    chart: TrendChart(samples: resources, \.memory, measure: .memory, tint: Palette.memory, height: chartHeight))
+                MetricCard(
+                    label: "Power", value: Format.watts(now.watts), detail: "CPU energy, now", tint: Palette.power,
+                    chart: TrendChart(samples: resources, \.watts, measure: .power, tint: Palette.power, height: chartHeight))
             }
         }
     }
@@ -248,7 +301,8 @@ private struct DashboardAgents: View {
         // One scale for every tile, so their lines can be compared.
         let peak = model.byClient.values.joined().map(\.cpu).max() ?? 0
         // Only those with something to show: running now, or with an open session.
-        let shown = AgentClient.allCases.filter { c in model.processes.contains { $0.client == c } || model.live.contains { $0.client == c } }
+        let shown = AgentClient.allCases.filter { c in model.processes.contains { $0.client == c } || model.live.contains { $0.client == c }
+        }
         if !shown.isEmpty { panel(shown, peak) }
     }
 
@@ -257,10 +311,14 @@ private struct DashboardAgents: View {
             Text("CPU over the last 5 minutes, same scale").font(.caption).foregroundStyle(.secondary)
             DetailsLink { nav.page = .processes }
         } content: {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: min(columns, max(shown.count, columns == 3 ? 1 : 3))), spacing: 10) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: min(columns, max(shown.count, columns == 3 ? 1 : 3))),
+                spacing: 10
+            ) {
                 ForEach(shown) { c in
-                    AgentTile(client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
-                              samples: model.byClient[c] ?? [], top: max(20, peak * 1.1), chartHeight: chartHeight)
+                    AgentTile(
+                        client: c, processes: model.processes.filter { $0.client == c }, open: model.live.filter { $0.client == c },
+                        samples: model.byClient[c] ?? [], top: max(20, peak * 1.1), chartHeight: chartHeight)
                 }
             }
         }
@@ -272,10 +330,16 @@ private struct DashboardSessions: View {
     @Environment(Navigation.self) private var nav
 
     var body: some View {
-        Panel("Open sessions", symbol: "bolt.horizontal") { DetailsLink { nav.page = .sessions } } content: {
+        Panel("Open sessions", symbol: "bolt.horizontal") {
+            DetailsLink { nav.page = .sessions }
+        } content: {
             if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
             ForEach(model.live.prefix(8)) { s in
-                Button { nav.open(session: s.id) } label: { SessionLine(session: s) }.buttonStyle(.plain)
+                Button {
+                    nav.open(session: s.id)
+                } label: {
+                    SessionLine(session: s)
+                }.buttonStyle(.plain)
             }
         }
     }
@@ -290,13 +354,17 @@ struct SessionLine: View {
             Image(systemName: session.client.symbol).foregroundStyle(session.client.tint).frame(width: 16)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    if session.mark.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
+                    if session.mark.pinned {
+                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned")
+                    }
                     Text(session.title).font(.callout.weight(.medium)).lineLimit(1)
                     Spacer(minLength: 6)
                     if session.status != .ended { StatusPill(session: session) }
                 }
                 HStack(spacing: 4) {
-                    Text("\(session.inBackground ? "In background · " : "")\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project)\(["", "HEAD"].contains(session.branch) ? "" : " (\(session.branch))") · \(Format.model(session.model))").lineLimit(1).truncationMode(.middle)
+                    Text(
+                        "\(session.inBackground ? "In background · " : "")\(model.machineName(session).map { $0 + " · " } ?? "")\(session.project)\(["", "HEAD"].contains(session.branch) ? "" : " (\(session.branch))") · \(Format.model(session.model))"
+                    ).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     if session.contextTokens > 0 { Text("\(Format.tokens(session.contextTokens)) context").fixedSize() }
                 }
@@ -330,7 +398,12 @@ struct MenuPanel: View {
             ForEach(model.limits.filter { $0.used >= 75 || $0.runsOut != nil }.prefix(3)) { LimitLine(limit: $0) }
             if model.live.isEmpty { Text("No agent sessions are running.").foregroundStyle(.secondary) }
             ForEach(model.live.filter { $0.status != .needsYou }.prefix(6)) { s in
-                Button { nav.open(session: s.id); show() } label: { SessionLine(session: s) }.buttonStyle(.plain)
+                Button {
+                    nav.open(session: s.id)
+                    show()
+                } label: {
+                    SessionLine(session: s)
+                }.buttonStyle(.plain)
             }
             Divider()
             HStack {
@@ -340,6 +413,9 @@ struct MenuPanel: View {
             }
         }
         .padding(14).frame(width: 440)
-        .task { Appearance.applySaved(); await model.run() }
+        .task {
+            Appearance.applySaved()
+            await model.run()
+        }
     }
 }

@@ -183,13 +183,24 @@ public struct AlertEngine: Sendable {
             return describe(reading(BudgetState(budget: b, spent: 204, projected: 260, period: b.interval(.now)))!, settings: s, now: .now)
         }
         if k == .planLimit {
-            return describe(reading(PlanLimit(client: .claudeCode, minutes: 300, used: max(s.planPercent, 1), resets: .now + 3600, at: .now)), settings: s, now: .now)
+            return describe(
+                reading(PlanLimit(client: .claudeCode, minutes: 300, used: max(s.planPercent, 1), resets: .now + 3600, at: .now)),
+                settings: s, now: .now)
         }
-        if k == .loop { return describe(reading(LoopSign(count: Int(s.loopCount), what: "npm test"), key: "example", name: "Fix the login page"), settings: s, now: .now) }
-        if k == .risky { return describe(reading(kind: .deletes, what: "rm -rf ~/Projects/shop", key: "example", name: "Fix the login page"), settings: s, now: .now) }
+        if k == .loop {
+            return describe(
+                reading(LoopSign(count: Int(s.loopCount), what: "npm test"), key: "example", name: "Fix the login page"), settings: s,
+                now: .now)
+        }
+        if k == .risky {
+            return describe(
+                reading(kind: .deletes, what: "rm -rf ~/Projects/shop", key: "example", name: "Fix the login page"), settings: s, now: .now)
+        }
         if k == .weekly {
             var w = WeekSummary(start: .now.addingTimeInterval(-7 * 86400))
-            (w.cost, w.before, w.sessions, w.calls, w.failed, w.projects) = (182.4, 154.6, 23, 1840, 31, [("shop", 96.1), ("weather-map", 51.3)])
+            (w.cost, w.before, w.sessions, w.calls, w.failed, w.projects) = (
+                182.4, 154.6, 23, 1840, 31, [("shop", 96.1), ("weather-map", 51.3)]
+            )
             return describe(reading(w), settings: s, now: .now)
         }
         if k == .clash {
@@ -197,54 +208,93 @@ public struct AlertEngine: Sendable {
             r.text = clashText("Fix the login page", "Add a sign-up form", "shop")
             return describe(r, settings: s, now: .now)
         }
-        let r = AlertReading(kind: k, key: "example", name: "Fix the login page", session: k == .cost ? nil : "claudeCode:example", value: k == .needsYou ? 0 : s.limit(k))
+        let r = AlertReading(
+            kind: k, key: "example", name: "Fix the login page", session: k == .cost ? nil : "claudeCode:example",
+            value: k == .needsYou ? 0 : s.limit(k))
         return describe(r, settings: s, now: .now)
     }
 
     private static func describe(_ r: AlertReading, settings s: AlertSettings, now: Date) -> FiredAlert {
         func n(_ v: Double, _ digits: Int = 0) -> String { v.formatted(.number.precision(.fractionLength(0...digits))) }
-        let (title, body): (String, String) = switch r.kind {
-        case .cpu: (headline(.cpu, r.name), "\(n(r.value))% of one core, over your \(n(s.cpuPercent))% limit for \(n(r.kind.hold / 60)) minutes.")
-        case .memory: (headline(.memory, r.name), "\(n(r.value, 1)) GB, over your \(n(s.memoryGB, 1)) GB limit.")
-        case .context: (headline(.context, r.name), "Its context is \(n(r.value))% of the way to its limit. Wrap up or start a new session to keep the details.")
-        case .cost: s.costIncludesPlan == true
-            ? ("Agents have used $\(n(r.value, 2)) today at API prices", "Your daily limit is $\(n(s.dailyCost, 2)). Usage covered by a plan is included.")
-            : ("API charges have reached $\(n(r.value, 2)) today", "Your daily limit is $\(n(s.dailyCost, 2)), estimated at list prices.")
-        case .stuck: (headline(.stuck, r.name), "It is marked as working but has done nothing for \(n(r.value.rounded(.down))) minutes.")
-        case .failures: (headline(.failures, r.name), "\(n(r.value)) calls failed in the last \(n(AlertSettings.failureWindow / 60)) minutes.")
-        case .waiting: (headline(.waiting, r.name), "It has been your turn for \(n(r.value.rounded(.down))) minutes.")
-        case .tokens: (headline(.tokens, r.name), "\(n(r.value, 1)) million tokens, over your limit of \(n(s.tokenMillions, 1)) million for one session.")
-        case .budget, .planLimit, .loop, .clash, .risky, .weekly: r.text ?? (headline(r.kind, r.name), "")
-        case .needsYou: (r.name, "")
-        }
+        let (title, body): (String, String) =
+            switch r.kind {
+            case .cpu:
+                (
+                    headline(.cpu, r.name),
+                    "\(n(r.value))% of one core, over your \(n(s.cpuPercent))% limit for \(n(r.kind.hold / 60)) minutes."
+                )
+            case .memory: (headline(.memory, r.name), "\(n(r.value, 1)) GB, over your \(n(s.memoryGB, 1)) GB limit.")
+            case .context:
+                (
+                    headline(.context, r.name),
+                    "Its context is \(n(r.value))% of the way to its limit. Wrap up or start a new session to keep the details."
+                )
+            case .cost:
+                s.costIncludesPlan == true
+                    ? (
+                        "Agents have used $\(n(r.value, 2)) today at API prices",
+                        "Your daily limit is $\(n(s.dailyCost, 2)). Usage covered by a plan is included."
+                    )
+                    : (
+                        "API charges have reached $\(n(r.value, 2)) today",
+                        "Your daily limit is $\(n(s.dailyCost, 2)), estimated at list prices."
+                    )
+            case .stuck:
+                (headline(.stuck, r.name), "It is marked as working but has done nothing for \(n(r.value.rounded(.down))) minutes.")
+            case .failures:
+                (headline(.failures, r.name), "\(n(r.value)) calls failed in the last \(n(AlertSettings.failureWindow / 60)) minutes.")
+            case .waiting: (headline(.waiting, r.name), "It has been your turn for \(n(r.value.rounded(.down))) minutes.")
+            case .tokens:
+                (
+                    headline(.tokens, r.name),
+                    "\(n(r.value, 1)) million tokens, over your limit of \(n(s.tokenMillions, 1)) million for one session."
+                )
+            case .budget, .planLimit, .loop, .clash, .risky, .weekly: r.text ?? (headline(r.kind, r.name), "")
+            case .needsYou: (r.name, "")
+            }
         return FiredAlert(ts: now, kind: r.kind, key: r.key, session: r.session, title: title, body: body)
     }
 
     /// Once when a budget is used up, and once before that when the pace leads past it.
     static func reading(_ b: BudgetState) -> AlertReading? {
-        func money(_ v: Double) -> String { v.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")).precision(.fractionLength(0...2))) }
+        func money(_ v: Double) -> String {
+            v.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")).precision(.fractionLength(0...2)))
+        }
         // Early in a period, one busy day would look like a trend.
         let far = Date.now.timeIntervalSince(b.period.start) > b.period.duration * 0.2 || b.fraction > 0.5
         guard b.isOver || (b.willGoOver && far) else { return nil }
-        let name = b.budget.name == "Everything" ? "Your \(b.budget.period.label.lowercased()) budget" : "\(b.budget.period.label) budget for \(b.budget.name)"
+        let name =
+            b.budget.name == "Everything"
+            ? "Your \(b.budget.period.label.lowercased()) budget" : "\(b.budget.period.label) budget for \(b.budget.name)"
         var r = AlertReading(
-            kind: .budget, key: "\(b.id)-\(Int(b.period.start.timeIntervalSince1970))-\(b.budget.amount)-\(b.isOver ? "over" : "pace")", name: name, session: nil, value: 100)
-        r.text = b.isOver
+            kind: .budget, key: "\(b.id)-\(Int(b.period.start.timeIntervalSince1970))-\(b.budget.amount)-\(b.isOver ? "over" : "pace")",
+            name: name, session: nil, value: 100)
+        r.text =
+            b.isOver
             ? ("\(name) is used up", "\(money(b.spent)) of \(money(b.budget.amount)) \(b.budget.period.noun), estimated at list prices.")
-            : ("\(name) may run out", "\(money(b.spent)) of \(money(b.budget.amount)) so far. At the pace of the last 7 days it comes to \(money(b.projected)).")
+            : (
+                "\(name) may run out",
+                "\(money(b.spent)) of \(money(b.budget.amount)) so far. At the pace of the last 7 days it comes to \(money(b.projected))."
+            )
         return r
     }
 
     static func reading(_ l: LoopSign, key: String, name: String) -> AlertReading {
         var r = AlertReading(kind: .loop, key: key, name: name, session: key, value: Double(l.count))
         let what = l.what.count > 80 ? l.what.prefix(80) + "…" : l.what
-        r.text = (headline(.loop, name), l.isEdit
-            ? "It has edited \(what) at least \(l.count * 2) times in 10 minutes while calls kept failing."
-            : "The same call has failed \(l.count) times in 10 minutes: \(what)")
+        r.text = (
+            headline(.loop, name),
+            l.isEdit
+                ? "It has edited \(what) at least \(l.count * 2) times in 10 minutes while calls kept failing."
+                : "The same call has failed \(l.count) times in 10 minutes: \(what)"
+        )
         return r
     }
     static func clashText(_ a: String, _ b: String, _ folder: String) -> (title: String, body: String) {
-        ("Two agents are working in \(folder)", "“\(a)” and “\(b)” can overwrite each other's changes. A git worktree for each keeps them apart.")
+        (
+            "Two agents are working in \(folder)",
+            "“\(a)” and “\(b)” can overwrite each other's changes. A git worktree for each keeps them apart."
+        )
     }
 
     /// One alert an hour for each session and kind of risk, as an agent often makes the same call many times.
@@ -255,16 +305,21 @@ public struct AlertEngine: Sendable {
     }
     static func reading(_ w: WeekSummary) -> AlertReading {
         // The date and not the moment, which is another one in another time zone.
-        let date = Calendar.current.dateComponents([.year, .month, .day], from: w.start), day = [date.year, date.month, date.day]
+        let date = Calendar.current.dateComponents([.year, .month, .day], from: w.start)
+        let day = [date.year, date.month, date.day]
         var r = AlertReading(kind: .weekly, key: day.map { "\($0 ?? 0)" }.joined(separator: "-"), name: "", session: nil, value: 1)
         r.text = (w.title, w.body)
         return r
     }
 
     static func reading(_ l: PlanLimit) -> AlertReading {
-        var r = AlertReading(kind: .planLimit, key: "\(l.id)-\(Int(l.resets.timeIntervalSince1970 / 600))", name: l.client.name, session: nil, value: l.used)
+        var r = AlertReading(
+            kind: .planLimit, key: "\(l.id)-\(Int(l.resets.timeIntervalSince1970 / 600))", name: l.client.name, session: nil, value: l.used)
         let when = l.resets.formatted(date: Calendar.current.isDateInToday(l.resets) ? .omitted : .abbreviated, time: .shortened)
-        r.text = ("\(l.client.name) has used \(Int(l.used.rounded(.down)))% of its plan limit", "The \(l.window) limit resets \(Calendar.current.isDateInToday(l.resets) ? "at" : "on") \(when).")
+        r.text = (
+            "\(l.client.name) has used \(Int(l.used.rounded(.down)))% of its plan limit",
+            "The \(l.window) limit resets \(Calendar.current.isDateInToday(l.resets) ? "at" : "on") \(when)."
+        )
         return r
     }
 
@@ -274,7 +329,8 @@ public struct AlertEngine: Sendable {
     /// `historyIsCurrent` holds back the stuck alert.
     public static func readings(
         sessions: [SessionRow], processes: [AgentProcess], costToday: BillingSplit, settings: AlertSettings,
-        failures: [String: Int] = [:], loops: [String: LoopSign] = [:], budgets: [BudgetState] = [], limits: [PlanLimit] = [], risks: [RiskRow] = [], week: WeekSummary? = nil, historyIsCurrent: Bool = true, now: Date = Date()
+        failures: [String: Int] = [:], loops: [String: LoopSign] = [:], budgets: [BudgetState] = [], limits: [PlanLimit] = [],
+        risks: [RiskRow] = [], week: WeekSummary? = nil, historyIsCurrent: Bool = true, now: Date = Date()
     ) -> [AlertReading] {
         let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [AlertReading] = []
@@ -285,30 +341,46 @@ public struct AlertEngine: Sendable {
             // The start time keeps a reused process id from inheriting an old alert.
             let key = "\(root)-\(Int(head.started.timeIntervalSince1970))"
             out.append(AlertReading(kind: .cpu, key: key, name: name, session: session?.id, value: group.reduce(0) { $0 + $1.cpu }))
-            out.append(AlertReading(kind: .memory, key: key, name: name, session: session?.id, value: Double(group.reduce(0) { $0 + $1.memory }) / 1_073_741_824))
+            out.append(
+                AlertReading(
+                    kind: .memory, key: key, name: name, session: session?.id,
+                    value: Double(group.reduce(0) { $0 + $1.memory }) / 1_073_741_824))
         }
         // A session left alone for an hour will not compact, so it is not worth repeating.
         for s in sessions where s.status != .ended && s.contextLimit > 0 && now.timeIntervalSince(s.lastActivity) < 3600 {
-            out.append(AlertReading(kind: .context, key: s.id, name: s.title, session: s.id, value: Double(s.contextTokens) / Double(s.contextLimit) * 100))
+            out.append(
+                AlertReading(
+                    kind: .context, key: s.id, name: s.title, session: s.id, value: Double(s.contextTokens) / Double(s.contextLimit) * 100))
         }
         for s in sessions where s.status != .ended {
             let loop = loops[s.id]
             if let loop { out.append(reading(loop, key: s.id, name: s.title)) }
             // One alert is enough when both are about the same calls.
             let told = settings.enabled.contains(.loop) && Double(loop?.count ?? 0) >= settings.loopCount
-            if !told, let n = failures[s.id] { out.append(AlertReading(kind: .failures, key: s.id, name: s.title, session: s.id, value: Double(n))) }
+            if !told, let n = failures[s.id] {
+                out.append(AlertReading(kind: .failures, key: s.id, name: s.title, session: s.id, value: Double(n)))
+            }
             let quiet = now.timeIntervalSince(s.lastActivity) / 60
             // Told once for each time it stops. A session left alone for long is not worth starting on.
             if s.status == .idle || s.status == .needsYou, quiet < settings.waitingMinutes + 60 {
-                out.append(AlertReading(kind: .waiting, key: "\(s.id)-\(Int(s.lastActivity.timeIntervalSince1970))", name: s.title, session: s.id, value: quiet))
+                out.append(
+                    AlertReading(
+                        kind: .waiting, key: "\(s.id)-\(Int(s.lastActivity.timeIntervalSince1970))", name: s.title, session: s.id,
+                        value: quiet))
             }
-            if quiet < 60 { out.append(AlertReading(kind: .tokens, key: "\(s.id)-\(settings.tokenMillions)", name: s.title, session: s.id, value: Double(s.totalTokens) / 1e6)) }
+            if quiet < 60 {
+                out.append(
+                    AlertReading(
+                        kind: .tokens, key: "\(s.id)-\(settings.tokenMillions)", name: s.title, session: s.id,
+                        value: Double(s.totalTokens) / 1e6))
+            }
             // Only a status the agent reports itself can disagree with its silence.
             guard historyIsCurrent, s.status == .working, !s.statusIsEstimated, let pid = s.pid else { continue }
             // A long build or test run is quiet too, but something it started is using the CPU.
             let children = processes.reduce(0) { $0 + ($1.root == pid && $1.pid != pid ? $1.cpu : 0) }
             guard children < 10 else { continue }
-            out.append(AlertReading(kind: .stuck, key: s.id, name: s.title, session: s.id, value: now.timeIntervalSince(s.lastActivity) / 60))
+            out.append(
+                AlertReading(kind: .stuck, key: s.id, name: s.title, session: s.id, value: now.timeIntervalSince(s.lastActivity) / 60))
         }
         for (a, b) in Clash.pairs(sessions) {
             var r = AlertReading(kind: .clash, key: "\(a.id)|\(b.id)", name: b.title, session: b.id, value: 1)
@@ -320,9 +392,12 @@ public struct AlertEngine: Sendable {
         out += budgets.compactMap { reading($0) } + limits.filter { $0.resets > now }.map { reading($0) }
         // A new day or a changed limit is a new subject, so it can alert again.
         let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
-        out.append(AlertReading(
-            kind: .cost, key: "\(day.year!)-\(day.month!)-\(day.day!)-\(settings.dailyCost)\(settings.costIncludesPlan == true ? "-all" : "")", name: "", session: nil,
-            value: settings.costIncludesPlan == true ? costToday.total : costToday.total - costToday.subscription))
+        out.append(
+            AlertReading(
+                kind: .cost,
+                key: "\(day.year!)-\(day.month!)-\(day.day!)-\(settings.dailyCost)\(settings.costIncludesPlan == true ? "-all" : "")",
+                name: "", session: nil,
+                value: settings.costIncludesPlan == true ? costToday.total : costToday.total - costToday.subscription))
         return out
     }
 }

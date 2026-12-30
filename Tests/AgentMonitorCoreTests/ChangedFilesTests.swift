@@ -5,7 +5,9 @@ import Testing
 
 @Suite struct ChangedFilesTests {
     private func call(_ tool: String, _ preview: String, title: String = "") -> EventRow {
-        EventRow(id: 1, session: "s", agent: "", ts: .now, kind: .tool, tool: tool, title: title, preview: preview, result: "", status: "ok", decision: "", durationMS: nil, path: "", offset: 0, length: 0, resultOffset: 0, resultLength: 0)
+        EventRow(
+            id: 1, session: "s", agent: "", ts: .now, kind: .tool, tool: tool, title: title, preview: preview, result: "", status: "ok",
+            decision: "", durationMS: nil, path: "", offset: 0, length: 0, resultOffset: 0, resultLength: 0)
     }
 
     @Test func filesAreFoundInEveryAgentsCalls() {
@@ -14,7 +16,10 @@ import Testing
         #expect(paths("edit", #"{"filePath":"b.ts"}"#) == ["b.ts"])
         #expect(paths("write_to_file", #"{"TargetFile":"file:///w/c%20d.md"}"#).map { Store.whole($0, in: "/w") } == ["/w/c d.md"])
         #expect(paths("str_replace_editor", #"{"command":"view","path":"/w/a"}"#).isEmpty)
-        #expect(paths("apply_patch", #"{"input":"*** Begin Patch\n*** Update File: src/x.py\n@@\n*** Add File: y.py\n+1\n*** End Patch"}"#) == ["src/x.py", "y.py"])
+        #expect(
+            paths("apply_patch", #"{"input":"*** Begin Patch\n*** Update File: src/x.py\n@@\n*** Add File: y.py\n+1\n*** End Patch"}"#) == [
+                "src/x.py", "y.py",
+            ])
         #expect(Store.whole("src/../x.py", in: "/w") == "/w/x.py" && Store.whole("~/n", in: "/w") == home + "/n")
         // A long call is cut short; the whole of it is read for the names.
         let cut = Writer.clip(#"{"content":""# + String(repeating: "x", count: 3000))
@@ -27,11 +32,16 @@ import Testing
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         func git(_ args: String..., date: Int = 1_766_200_000) throws {
-            let r = try Program.run("/usr/bin/git", ["-C", dir.path, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"] + args, home: dir.path,
-                                    extra: ["GIT_AUTHOR_DATE": "\(date) +0000", "GIT_COMMITTER_DATE": "\(date) +0000"])
+            let r = try Program.run(
+                "/usr/bin/git",
+                ["-C", dir.path, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"] + args,
+                home: dir.path,
+                extra: ["GIT_AUTHOR_DATE": "\(date) +0000", "GIT_COMMITTER_DATE": "\(date) +0000"])
             #expect(r.status == 0, "\(String(decoding: r.err, as: UTF8.self))")
         }
-        func write(_ name: String, _ text: String) throws { try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        func write(_ name: String, _ text: String) throws {
+            try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
         try git("init", "-q")
         try write("a.txt", "one\ntwo\n")
         try write("same.txt", "same\n")

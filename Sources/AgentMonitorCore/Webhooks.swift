@@ -48,7 +48,9 @@ public struct Webhook: Codable, Identifiable, Hashable, Sendable {
             let u = URL(string: t), u.absoluteString == t, let host = u.host(), !host.isEmpty
         else { throw ToolError("That isn't a complete web address.") }
         let local = ["localhost", "127.0.0.1"].contains(host)
-        guard u.scheme?.lowercased() == "https" || (local && u.scheme?.lowercased() == "http") else { throw ToolError("The address must start with https://.") }
+        guard u.scheme?.lowercased() == "https" || (local && u.scheme?.lowercased() == "http") else {
+            throw ToolError("The address must start with https://.")
+        }
         return u
     }
 }
@@ -70,12 +72,16 @@ public struct WebhookMessage: Equatable, Sendable {
         if a.session == nil {
             title = a.title
             // Except a budget's, which can name a project.
-            if a.kind == .budget, !includesNames, let m = title.firstMatch(of: #/ budget for (.+) (is used up|may run out)$/#), !AgentClient.allCases.contains(where: { $0.name == m.1 }) {
+            if a.kind == .budget, !includesNames, let m = title.firstMatch(of: #/ budget for (.+) (is used up|may run out)$/#),
+                !AgentClient.allCases.contains(where: { $0.name == m.1 })
+            {
                 title.replaceSubrange(m.range, with: " budget for a project \(m.2)")
             }
+        } else if !includesNames {
+            title = AlertEngine.headline(a.kind, agent ?? "An agent")
+        } else {
+            title = a.kind == .needsYou ? AlertEngine.headline(.needsYou, a.title) : a.title
         }
-        else if !includesNames { title = AlertEngine.headline(a.kind, agent ?? "An agent") }
-        else { title = a.kind == .needsYou ? AlertEngine.headline(.needsYou, a.title) : a.title }
         title = String(title.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(200))
         // This alert's own text quotes the command the agent wants to run.
         body = a.kind == .needsYou ? "It is waiting for a permission or an answer." : a.body
@@ -102,7 +108,8 @@ public struct WebhookMessage: Equatable, Sendable {
         switch service {
         case .slack:
             func safe(_ s: String) -> String {
-                s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+                s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(
+                    of: ">", with: "&gt;")
             }
             json = ["text": "*\(safe(title))*\n\(safe(body))"]
         case .discord:
@@ -112,16 +119,26 @@ public struct WebhookMessage: Equatable, Sendable {
                 ["type": "TextBlock", "text": title, "weight": "Bolder", "size": "Medium", "wrap": true],
                 ["type": "TextBlock", "text": body, "wrap": true],
             ]
-            let card: [String: Any] = ["$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.2", "body": blocks]
-            json = ["type": "message", "attachments": [["contentType": "application/vnd.microsoft.card.adaptive", "content": card] as [String: Any]]]
+            let card: [String: Any] = [
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.2", "body": blocks,
+            ]
+            json = [
+                "type": "message",
+                "attachments": [["contentType": "application/vnd.microsoft.card.adaptive", "content": card] as [String: Any]],
+            ]
         case .ntfy:
             // JSON goes to the server's root, with the topic inside it.
             let topic = address.lastPathComponent
-            guard !topic.isEmpty, topic != "/" else { throw ToolError("Add your topic to the end of the address, like https://ntfy.sh/your-topic.") }
+            guard !topic.isEmpty, topic != "/" else {
+                throw ToolError("Add your topic to the end of the address, like https://ntfy.sh/your-topic.")
+            }
             url = address.deletingLastPathComponent()
             json = ["topic": topic, "title": title, "message": body, "priority": kind == .needsYou ? 4 : 3]
         case .other:
-            var o = ["event": kind?.rawValue ?? "test", "title": title, "message": body, "text": "\(title)\n\(body)", "time": time.formatted(.iso8601)]
+            var o = [
+                "event": kind?.rawValue ?? "test", "title": title, "message": body, "text": "\(title)\n\(body)",
+                "time": time.formatted(.iso8601),
+            ]
             o["agent"] = agent
             json = o
         }
@@ -141,7 +158,9 @@ public struct WebhookSender: Sendable {
 
     /// Following a redirect would hand the message to an address nobody chose.
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest) async -> URLRequest? { nil }
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest) async
+            -> URLRequest?
+        { nil }
     }
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -154,14 +173,19 @@ public struct WebhookSender: Sendable {
     /// HMAC-SHA256 over the timestamp, a full stop and the body.
     static func sign(_ r: inout URLRequest, with secret: String, at now: Date) {
         let time = String(Int(now.timeIntervalSince1970))
-        let mac = HMAC<SHA256>.authenticationCode(for: Data((time + ".").utf8) + (r.httpBody ?? Data()), using: SymmetricKey(data: Data(secret.utf8)))
+        let mac = HMAC<SHA256>.authenticationCode(
+            for: Data((time + ".").utf8) + (r.httpBody ?? Data()), using: SymmetricKey(data: Data(secret.utf8)))
         r.setValue(time, forHTTPHeaderField: "X-Agent-Monitor-Timestamp")
         r.setValue("sha256=" + mac.map { String(format: "%02x", $0) }.joined(), forHTTPHeaderField: "X-Agent-Monitor-Signature")
     }
-    public static func newSecret() -> String { SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() } }
+    public static func newSecret() -> String {
+        SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
+    }
 
     /// `onAttempt` is told the number of each try as it starts.
-    public func send(_ m: WebhookMessage, to address: URL, as service: Webhook.Service, secret: String? = nil, onAttempt: (Int) -> Void = { _ in }) async throws {
+    public func send(
+        _ m: WebhookMessage, to address: URL, as service: Webhook.Service, secret: String? = nil, onAttempt: (Int) -> Void = { _ in }
+    ) async throws {
         var request = try m.request(service, address)
         var tries = 0
         var left = waits[...]
@@ -173,14 +197,21 @@ public struct WebhookSender: Sendable {
             var wait = left.first
             do {
                 let (_, response) = try await Self.session.data(for: request, delegate: NoRedirects())
-                let http = response as? HTTPURLResponse, code = http?.statusCode ?? 0
+                let http = response as? HTTPURLResponse
+                let code = http?.statusCode ?? 0
                 switch code {
                 case 200..<300: return
                 case 300..<400: throw ToolError("The address sends visitors somewhere else, so nothing was sent. Use the final address.")
-                case 401, 403, 404, 410: throw ToolError("The service no longer accepts this address (error \(code)). Create a new webhook there and paste its address.")
+                case 401, 403, 404, 410:
+                    throw ToolError(
+                        "The service no longer accepts this address (error \(code)). Create a new webhook there and paste its address.")
                 case 408, 429, 500...:
-                    problem = ToolError(code == 429 ? "The service is limiting how many messages it accepts." : "The service had a problem (error \(code)).")
-                    if let s = http?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init), let w = wait { wait = min(max(s, w), 60) }
+                    problem = ToolError(
+                        code == 429 ? "The service is limiting how many messages it accepts." : "The service had a problem (error \(code))."
+                    )
+                    if let s = http?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init), let w = wait {
+                        wait = min(max(s, w), 60)
+                    }
                 default: throw ToolError("The service refused the message (error \(code)). Check that the format matches the service.")
                 }
             } catch let e as URLError {
@@ -210,7 +241,9 @@ public struct WebhookSecrets: Sendable {
         try save(secret, account: id.uuidString + "-signing")
     }
     public func signing(_ id: UUID) throws -> String {
-        guard let s = try value(id.uuidString + "-signing") else { throw ToolError("Its signing key could not be read from your Keychain. Turn signing off and on again to make a new one.") }
+        guard let s = try value(id.uuidString + "-signing") else {
+            throw ToolError("Its signing key could not be read from your Keychain. Turn signing off and on again to make a new one.")
+        }
         return s
     }
 
@@ -229,7 +262,8 @@ public struct WebhookSecrets: Sendable {
         return u
     }
     private func value(_ account: String) throws -> String? {
-        let r = try Program.run("/usr/bin/security", ["find-generic-password", "-s", service, "-a", account, "-w"], home: AgentMonitorCore.home, timeout: 60)
+        let r = try Program.run(
+            "/usr/bin/security", ["find-generic-password", "-s", service, "-a", account, "-w"], home: AgentMonitorCore.home, timeout: 60)
         return r.status == 0 ? String(decoding: r.out, as: UTF8.self).trimmingCharacters(in: .newlines) : nil
     }
 
@@ -238,7 +272,8 @@ public struct WebhookSecrets: Sendable {
         try delete(account: id.uuidString + "-signing")
     }
     private func delete(account: String) throws {
-        let r = try Program.run("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", account], home: AgentMonitorCore.home, timeout: 60)
+        let r = try Program.run(
+            "/usr/bin/security", ["delete-generic-password", "-s", service, "-a", account], home: AgentMonitorCore.home, timeout: 60)
         // 44 means there was nothing to delete.
         guard r.status == 0 || r.status == 44 else { throw ToolError("Its address could not be removed from your Keychain.") }
     }
@@ -268,7 +303,9 @@ extension Store {
         try pool.read {
             try Row.fetchAll($0, sql: "SELECT * FROM deliveries ORDER BY id DESC LIMIT ?", arguments: [limit]).compactMap { r in
                 UUID(uuidString: r["webhook"]).map {
-                    Delivery(id: r["id"], at: Date(timeIntervalSince1970: r["ts"]), webhook: $0, title: r["title"], attempts: r["attempts"], problem: r["problem"])
+                    Delivery(
+                        id: r["id"], at: Date(timeIntervalSince1970: r["ts"]), webhook: $0, title: r["title"], attempts: r["attempts"],
+                        problem: r["problem"])
                 }
             }
         }

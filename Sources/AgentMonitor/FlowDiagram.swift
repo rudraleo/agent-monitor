@@ -12,8 +12,10 @@ struct FlowItem: Identifiable {
         let sorted = items.filter { $0.value > 0 }.sorted { ($0.value, $1.name) > ($1.value, $0.name) }
         guard sorted.count > count + 1 else { return sorted }
         let rest = sorted.dropFirst(count)
-        return sorted.prefix(count) + [FlowItem(
-            name: "\(rest.count) others", value: rest.reduce(0) { $0 + $1.value }, symbol: "ellipsis.circle", tint: Palette.other)]
+        return sorted.prefix(count) + [
+            FlowItem(
+                name: "\(rest.count) others", value: rest.reduce(0) { $0 + $1.value }, symbol: "ellipsis.circle", tint: Palette.other)
+        ]
     }
 }
 
@@ -47,14 +49,17 @@ struct FlowDiagram: View {
         let height = CGFloat(rows) * 40
         ZStack {
             Canvas { context, size in
-                let left = size.width / 2 - Self.hub.width / 2, right = size.width / 2 + Self.hub.width / 2
+                let left = size.width / 2 - Self.hub.width / 2
+                let right = size.width / 2 + Self.hub.width / 2
                 func draw(_ items: [FlowItem], from edge: CGFloat, to hub: CGFloat) {
                     let middle = (edge + hub) / 2
                     for (i, item) in items.enumerated() {
                         let y = y(i, of: items.count, in: size.height)
                         var p = Path()
                         p.move(to: CGPoint(x: edge, y: y))
-                        p.addCurve(to: CGPoint(x: hub, y: size.height / 2), control1: CGPoint(x: middle, y: y), control2: CGPoint(x: middle, y: size.height / 2))
+                        p.addCurve(
+                            to: CGPoint(x: hub, y: size.height / 2), control1: CGPoint(x: middle, y: y),
+                            control2: CGPoint(x: middle, y: size.height / 2))
                         context.stroke(p, with: .color(item.tint.opacity(0.55)), lineWidth: 1.5 + 8 * Self.share(item, items))
                     }
                 }
@@ -78,7 +83,11 @@ struct FlowDiagram: View {
             }
         }
         .frame(minHeight: height, maxHeight: fills ? .infinity : height)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            size = $0
+        }
     }
 
     private func column(_ items: [FlowItem], trailing: Bool) -> some View {
@@ -88,8 +97,11 @@ struct FlowDiagram: View {
                     if !trailing { Image(systemName: item.symbol).foregroundStyle(item.tint).frame(width: 18) }
                     VStack(alignment: trailing ? .trailing : .leading, spacing: 1) {
                         Text(item.name).font(.caption.weight(.medium)).truncationMode(.middle).help(item.name)
-                        Text(Self.share(item, items) < 0.01 ? "Under 1%" : Self.share(item, items).formatted(.percent.precision(.fractionLength(0))))
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(
+                            Self.share(item, items) < 0.01
+                                ? "Under 1%" : Self.share(item, items).formatted(.percent.precision(.fractionLength(0)))
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     if trailing { Image(systemName: item.symbol).foregroundStyle(item.tint).frame(width: 18) }

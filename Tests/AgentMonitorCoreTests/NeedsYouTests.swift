@@ -6,7 +6,12 @@ import Testing
 @Suite struct HookEventTests {
     private func event(_ json: String, from: String = "") -> HookEvent? { HookEvent(Data(((from.isEmpty ? "" : from + "\n") + json).utf8)) }
     private func session(_ e: HookEvent?) -> String? {
-        switch e { case .attention(let r): "asks " + r.session; case .turn(let t): (t.isWorking ? "works " : "idle ") + t.session; case .limits: "limits"; case nil: nil }
+        switch e {
+        case .attention(let r): "asks " + r.session
+        case .turn(let t): (t.isWorking ? "works " : "idle ") + t.session
+        case .limits: "limits"
+        case nil: nil
+        }
     }
 
     @Test func onlyRequestsForTheUserRaiseAttention() {
@@ -21,19 +26,31 @@ import Testing
     }
 
     @Test func grokIsRecognisedEvenThroughClaudesHook() {
-        let ask = #"{"hookEventName":"notification","hook_event_name":"Notification","sessionId":"g1","notificationType":"permission_prompt","notification_type":"permission_prompt","message":"Run ls?"}"#
+        let ask =
+            #"{"hookEventName":"notification","hook_event_name":"Notification","sessionId":"g1","notificationType":"permission_prompt","notification_type":"permission_prompt","message":"Run ls?"}"#
         #expect(session(event(ask)) == "asks grokCLI:g1")
         #expect(session(event(ask, from: "grokCLI")) == "asks grokCLI:g1")
-        #expect(session(event(#"{"hookEventName":"notification","hook_event_name":"Notification","session_id":"g1","notification_type":"idle_prompt"}"#, from: "grokCLI")) == "idle grokCLI:g1")
+        #expect(
+            session(
+                event(
+                    #"{"hookEventName":"notification","hook_event_name":"Notification","session_id":"g1","notification_type":"idle_prompt"}"#,
+                    from: "grokCLI")) == "idle grokCLI:g1")
         let prompt = #"{"hookEventName":"user_prompt_submit","hook_event_name":"UserPromptSubmit","session_id":"g1"}"#
         #expect(session(event(prompt, from: "grokCLI")) == "works grokCLI:g1")
         #expect(event(prompt.replacingOccurrences(of: "}", with: #","agent_type":"explore"}"#), from: "grokCLI") == nil)
     }
 
     @Test func codexAsksWithItsReasonOrTheToolsName() {
-        guard case .attention(let a) = event(#"{"hook_event_name":"PermissionRequest","session_id":"c1","tool_name":"Bash","tool_input":{"command":"rm x","description":"Delete x"}}"#, from: "codex"),
-            case .attention(let b) = event(#"{"hook_event_name":"PermissionRequest","session_id":"c1","tool_name":"mcp__fs__read","tool_input":{}}"#, from: "codex")
-        else { Issue.record("not a request"); return }
+        guard
+            case .attention(let a) = event(
+                #"{"hook_event_name":"PermissionRequest","session_id":"c1","tool_name":"Bash","tool_input":{"command":"rm x","description":"Delete x"}}"#,
+                from: "codex"),
+            case .attention(let b) = event(
+                #"{"hook_event_name":"PermissionRequest","session_id":"c1","tool_name":"mcp__fs__read","tool_input":{}}"#, from: "codex")
+        else {
+            Issue.record("not a request")
+            return
+        }
         #expect(a.session == "codex:c1" && a.message == "Delete x" && b.message == "Codex asks to use read")
         #expect(session(event(#"{"hook_event_name":"Interrupt","session_id":"c1"}"#, from: "codex")) == "idle codex:c1")
         // Claude Code's own event of that name can still be answered by another hook.
@@ -41,7 +58,8 @@ import Testing
     }
 
     @Test func theSameRequestTwiceIsNoticed() {
-        let t = Date(), a = AttentionRequest(session: "s", type: "permission_prompt", message: "m", at: t)
+        let t = Date()
+        let a = AttentionRequest(session: "s", type: "permission_prompt", message: "m", at: t)
         #expect(a.repeats(AttentionRequest(session: "s", type: "permission_prompt", message: "m", at: t - 1)))
         #expect(!a.repeats(AttentionRequest(session: "s", type: "permission_prompt", message: "m", at: t - 10)))
         #expect(!a.repeats(AttentionRequest(session: "s", type: "permission_prompt", message: "n", at: t)) && !a.repeats(nil))
@@ -49,19 +67,24 @@ import Testing
 
     /// Runs the very command that is written into each agent's settings.
     @Test(.timeLimit(.minutes(1)), arguments: HookSetup.clients) func theInstalledCommandReachesTheListener(_ c: AgentClient) async throws {
-        let home = URL(fileURLWithPath: "/tmp/am-\(UUID().uuidString.prefix(8))"), dir = home.appendingPathComponent("Library/Application Support/AgentMonitor")
+        let home = URL(fileURLWithPath: "/tmp/am-\(UUID().uuidString.prefix(8))")
+        let dir = home.appendingPathComponent("Library/Application Support/AgentMonitor")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         let (events, sink) = AsyncStream.makeStream(of: HookEvent.self)
         let l = try HookListener(path: dir.path + "/hooks.sock") { sink.yield($0) }
         defer { l.stop() }
         let name = c == .codex ? "PermissionRequest" : "Notification"
-        var it = events.makeAsyncIterator(), quickest = Double.infinity
+        var it = events.makeAsyncIterator()
+        var quickest = Double.infinity
         // Grok waits for its hooks. One try can be slow because of all the other tests, but not every one.
         for _ in 0..<10 where quickest >= 1.5 {
             let started = Date()
-            let r = try Program.run("/bin/sh", ["-c", HookSetup.command(c)], home: home.path,
-                stdin: Data(#"{"hook_event_name":"\#(name)","notification_type":"permission_prompt","session_id":"x","tool_name":"Bash"}"#.utf8), extra: ["HOME": home.path], timeout: 10)
+            let r = try Program.run(
+                "/bin/sh", ["-c", HookSetup.command(c)], home: home.path,
+                stdin: Data(
+                    #"{"hook_event_name":"\#(name)","notification_type":"permission_prompt","session_id":"x","tool_name":"Bash"}"#.utf8),
+                extra: ["HOME": home.path], timeout: 10)
             #expect(r.status == 0 && r.out.isEmpty && r.err.isEmpty)
             quickest = min(quickest, Date().timeIntervalSince(started))
             #expect(session(await it.next()) == "asks \(c.rawValue):x")
@@ -75,18 +98,24 @@ import Testing
         let (events, sink) = AsyncStream.makeStream(of: HookEvent.self)
         let l = try HookListener(path: path) { sink.yield($0) }
         defer { l.stop() }
-        var it = events.makeAsyncIterator(), quickest = Double.infinity
+        var it = events.makeAsyncIterator()
+        var quickest = Double.infinity
         for _ in 0..<10 where quickest >= 1.5 {
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
             defer { close(fd) }
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
             withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
-            let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+            let connected = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
             try #require(connected == 0)
             // In two parts, the first of which ends like a whole message.
             let started = Date()
-            for part in [#"{"hook_event_name":"Notification","notification_type":"permission_prompt","tool_input":{"a":1}"#, #","session_id":"x"}"# + "\n"] {
+            for part in [
+                #"{"hook_event_name":"Notification","notification_type":"permission_prompt","tool_input":{"a":1}"#,
+                #","session_id":"x"}"# + "\n",
+            ] {
                 _ = part.withCString { write(fd, $0, strlen($0)) }
                 usleep(50_000)
             }
@@ -99,15 +128,18 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1))) func aMessageReadLateIsNotLost() async throws {
-        let home = URL(fileURLWithPath: "/tmp/am-\(UUID().uuidString.prefix(8))"), dir = home.appendingPathComponent("Library/Application Support/AgentMonitor")
+        let home = URL(fileURLWithPath: "/tmp/am-\(UUID().uuidString.prefix(8))")
+        let dir = home.appendingPathComponent("Library/Application Support/AgentMonitor")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
-        let (events, sink) = AsyncStream.makeStream(of: HookEvent.self), readers = DispatchQueue(label: "late")
+        let (events, sink) = AsyncStream.makeStream(of: HookEvent.self)
+        let readers = DispatchQueue(label: "late")
         let l = try HookListener(path: dir.path + "/hooks.sock", readers: readers) { sink.yield($0) }
         defer { l.stop() }
         // No thread is free for longer than the sender waits.
         readers.suspend()
-        _ = try Program.run("/bin/sh", ["-c", HookSetup.command(.claudeCode)], home: home.path,
+        _ = try Program.run(
+            "/bin/sh", ["-c", HookSetup.command(.claudeCode)], home: home.path,
             stdin: Data(#"{"hook_event_name":"Notification","notification_type":"permission_prompt","session_id":"x"}"#.utf8))
         try await Task.sleep(for: .seconds(0.5))
         readers.resume()
@@ -127,8 +159,11 @@ import Testing
 
     @Test(arguments: HookSetup.clients) func turnsOnAndOffWithoutTouchingOtherHooks(_ c: AgentClient) throws {
         defer { try? FileManager.default.removeItem(atPath: home) }
-        let setup = HookSetup(home: home), path = String(setup.file(c)!.dropFirst(home.count)), event = HookSetup.events(c)[0].name
-        let before = #"{"zeta":1,"hooks":{"\#(event)":[{"hooks":[{"type":"command","command":"say hi"}]}],"Other":[{"hooks":[]}]},"alpha":2}"#
+        let setup = HookSetup(home: home)
+        let path = String(setup.file(c)!.dropFirst(home.count))
+        let event = HookSetup.events(c)[0].name
+        let before =
+            #"{"zeta":1,"hooks":{"\#(event)":[{"hooks":[{"type":"command","command":"say hi"}]}],"Other":[{"hooks":[]}]},"alpha":2}"#
         try write(before, path)
         #expect(!setup.isOn(c))
         try setup.set(c, on: true)
@@ -140,7 +175,8 @@ import Testing
         #expect(read(path) == once)
         try setup.set(c, on: false)
         #expect(!setup.isOn(c))
-        #expect(NSDictionary(dictionary: PluginContents.object(Data(read(path).utf8))!).isEqual(to: PluginContents.object(Data(before.utf8))!))
+        #expect(
+            NSDictionary(dictionary: PluginContents.object(Data(read(path).utf8))!).isEqual(to: PluginContents.object(Data(before.utf8))!))
     }
 
     @Test func startsAFileAndLeavesABrokenOneAlone() throws {
@@ -157,7 +193,9 @@ import Testing
 
     @Test func anEntryFromTheOldScriptCountsAsOn() throws {
         defer { try? FileManager.default.removeItem(atPath: home) }
-        try write(#"{"hooks":{"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"/usr/bin/nc -U \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\"","async":true}]}]}}"#, "/.claude/settings.json")
+        try write(
+            #"{"hooks":{"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"/usr/bin/nc -U \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\"","async":true}]}]}}"#,
+            "/.claude/settings.json")
         let setup = HookSetup(home: home)
         #expect(setup.isOn(.claudeCode))
         try setup.set(.claudeCode, on: true)
@@ -168,9 +206,12 @@ import Testing
 @Suite struct ReportedTurnTests {
     private func status(_ t: TurnReport?, lastWrite: Double, now: Date) -> (SessionStatus, Bool) {
         let s = SessionRow(
-            id: "codex:a", client: .codex, nativeID: "a", title: "T", cwd: "/w", model: "", branch: "", version: "", entrypoint: "", permissionMode: "", effort: "",
+            id: "codex:a", client: .codex, nativeID: "a", title: "T", cwd: "/w", model: "", branch: "", version: "", entrypoint: "",
+            permissionMode: "", effort: "",
             started: now - 9000, last: now - lastWrite, lastActivity: now - lastWrite, contextTokens: 0, contextWindow: 0, compactions: 0)
-        let p = AgentProcess(pid: 9, ppid: 1, root: 9, name: "codex", role: "Agent", client: .codex, cwd: "/w", started: now - 9500, cpu: 0, memory: 0, watts: 0, threads: 1)
+        let p = AgentProcess(
+            pid: 9, ppid: 1, root: 9, name: "codex", role: "Agent", client: .codex, cwd: "/w", started: now - 9500, cpu: 0, memory: 0,
+            watts: 0, threads: 1)
         let r = Live.join(sessions: [s], processes: [p], registry: [], turns: t.map { ["codex:a": $0] } ?? [:], now: now).sessions[0]
         return (r.status, r.statusIsEstimated)
     }
@@ -204,7 +245,9 @@ import Testing
         }
         deinit { try? FileManager.default.removeItem(at: dir) }
         func say(_ text: String, id: String, file: String = "s1") throws {
-            let row = #"{"type":"assistant","timestamp":"2026-12-25T10:00:0\#(id).000Z","cwd":"/w","message":{"id":"m\#(id)","model":"claude-opus-5-6","content":[{"type":"text","text":"\#(text)"}],"usage":{"input_tokens":1,"output_tokens":1}}}"# + "\n"
+            let row =
+                #"{"type":"assistant","timestamp":"2026-12-25T10:00:0\#(id).000Z","cwd":"/w","message":{"id":"m\#(id)","model":"claude-opus-5-6","content":[{"type":"text","text":"\#(text)"}],"usage":{"input_tokens":1,"output_tokens":1}}}"#
+                + "\n"
             let path = dir.path + "/projects/p/\(file).jsonl"
             let old = FileManager.default.contents(atPath: path) ?? Data()
             try (old + Data(row.utf8)).write(to: URL(fileURLWithPath: path))

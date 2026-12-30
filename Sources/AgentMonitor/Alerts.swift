@@ -13,11 +13,14 @@ import UserNotifications
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         // Neither button answers the agent.
-        center.setNotificationCategories([UNNotificationCategory(
-            identifier: "session", actions: [
-                UNNotificationAction(identifier: "go", title: "Go to It", options: [.foreground]),
-                UNNotificationAction(identifier: "open", title: "Open Session", options: [.foreground]),
-            ], intentIdentifiers: [])])
+        center.setNotificationCategories([
+            UNNotificationCategory(
+                identifier: "session",
+                actions: [
+                    UNNotificationAction(identifier: "go", title: "Go to It", options: [.foreground]),
+                    UNNotificationAction(identifier: "open", title: "Open Session", options: [.foreground]),
+                ], intentIdentifiers: [])
+        ])
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 

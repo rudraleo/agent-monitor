@@ -35,11 +35,13 @@ private final class Sandbox {
 }
 
 private func assistant(_ id: String, _ block: String, output: Int, second: Int = 1) -> String {
-    #"{"type":"assistant","timestamp":"2026-12-25T10:00:0\#(second).000Z","cwd":"/w/app","message":{"id":"\#(id)","model":"claude-opus-5-6","content":[\#(block)],"usage":{"input_tokens":100,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":\#(output)}}}"# + "\n"
+    #"{"type":"assistant","timestamp":"2026-12-25T10:00:0\#(second).000Z","cwd":"/w/app","message":{"id":"\#(id)","model":"claude-opus-5-6","content":[\#(block)],"usage":{"input_tokens":100,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":\#(output)}}}"#
+        + "\n"
 }
 private let call = #"{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}"#
 private func result(error: Bool = false) -> String {
-    #"{"type":"user","timestamp":"2026-12-25T10:00:03.500Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":\#(error),"content":"file.txt"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"rule"}}"# + "\n"
+    #"{"type":"user","timestamp":"2026-12-25T10:00:03.500Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":\#(error),"content":"file.txt"}]},"permissionDecision":{"decision":"accept","source":"config","reasonType":"rule"}}"#
+        + "\n"
 }
 
 @Test func usageRepeatedAcrossRowsCountsOnce() throws {
@@ -107,8 +109,11 @@ private func result(error: Bool = false) -> String {
 
 @Test func compactionResetsTheBreakdown() throws {
     let b = try Sandbox()
-    try b.append(#"{"type":"user","timestamp":"2026-12-25T10:00:00.000Z","message":{"content":"\#(String(repeating: "x", count: 4000))"}}"# + "\n")
-    try b.append(#"{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-25T10:00:01.000Z","compactMetadata":{"trigger":"auto","preTokens":9000,"postTokens":700}}"# + "\n")
+    try b.append(
+        #"{"type":"user","timestamp":"2026-12-25T10:00:00.000Z","message":{"content":"\#(String(repeating: "x", count: 4000))"}}"# + "\n")
+    try b.append(
+        #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-25T10:00:01.000Z","compactMetadata":{"trigger":"auto","preTokens":9000,"postTokens":700}}"#
+            + "\n")
     try b.indexer.update()
     let c = try #require(try b.store.context(session: "claudeCode:s1"))
     #expect(c.total == 700)
@@ -143,7 +148,8 @@ private func result(error: Bool = false) -> String {
 }
 
 @Test func processNamesMapToAgents() {
-    #expect(ProcessSampler.client(path: "/u/.local/share/claude/versions/1/claude.app/Contents/MacOS/claude", comm: "claude") == .claudeCode)
+    #expect(
+        ProcessSampler.client(path: "/u/.local/share/claude/versions/1/claude.app/Contents/MacOS/claude", comm: "claude") == .claudeCode)
     #expect(ProcessSampler.client(path: "/u/.local/share/claude/versions/2.1.358", comm: "2.1.358") == .claudeCode)
     #expect(ProcessSampler.client(path: "/Applications/Claude.app/Contents/MacOS/Claude", comm: "Claude") == .claudeDesktop)
     #expect(ProcessSampler.client(path: "/Applications/Grok Build.app/Contents/MacOS/Cursor", comm: "Cursor") == .grokDesktop)
@@ -165,7 +171,8 @@ private func result(error: Bool = false) -> String {
     let joined = Live.join(sessions: sessions, processes: [p], registry: [fresh], now: now)
     #expect(joined.sessions[0].status == .working && joined.sessions[0].cpu == 1)
     // Claude Code's background service in the folder of a session that has ended is not that session.
-    var ended = sessions[0], service = p
+    var ended = sessions[0]
+    var service = p
     (ended.last, service.cwd, service.started) = (now - 600, ended.cwd, now - 3600)
     #expect(Live.join(sessions: [ended], processes: [service], registry: [], now: now).sessions[0].pid == 9)
     let r = Live.join(sessions: [ended], processes: [service], registry: [], hasRegistry: true, now: now).sessions[0]
@@ -191,7 +198,8 @@ private func result(error: Bool = false) -> String {
 @Test func sessionsStandUnderTheOneTheyWereCopiedFrom() throws {
     let b = try Sandbox()
     func did(_ n: Int) -> String { assistant("m\(n)", call.replacingOccurrences(of: #""t1""#, with: "\"call\(n)\""), output: 5, second: n) }
-    let first = did(1), second = did(2)
+    let first = did(1)
+    let second = did(2)
     try b.append(first)
     Thread.sleep(forTimeInterval: 0.02)
     try b.append(first + second, to: b.dir.path + "/projects/p/fork.jsonl")
@@ -199,7 +207,8 @@ private func result(error: Bool = false) -> String {
     // A copy of the copy holds calls of both.
     try b.append(first + second + did(3), to: b.dir.path + "/projects/p/again.jsonl")
     try b.indexer.update()
-    let sessions = try b.store.sessions(), s = Dictionary(uniqueKeysWithValues: sessions.map { ($0.nativeID, $0.parent) })
+    let sessions = try b.store.sessions()
+    let s = Dictionary(uniqueKeysWithValues: sessions.map { ($0.nativeID, $0.parent) })
     #expect(s["s1"] == .some(nil) && s["fork"] == "claudeCode:s1" && s["again"] == "claudeCode:fork")
     #expect(SessionTree.items(sessions).map { "\($0.session.nativeID) \($0.depth) \($0.children)" } == ["s1 0 1", "fork 1 1", "again 2 0"])
 }
@@ -209,8 +218,14 @@ private func result(error: Bool = false) -> String {
     try b.append(assistant("m1", call, output: 5))
     try b.indexer.update()
     let one = try #require(try b.store.sessions().first)
-    func row(_ id: String, _ parent: String? = nil) -> SessionRow { var s = one; (s.id, s.parent) = (id, parent); return s }
-    func tree(_ s: [SessionRow], _ folded: Set<String> = []) -> [String] { SessionTree.items(s, folded: folded).map { String(repeating: "-", count: $0.depth) + $0.id } }
+    func row(_ id: String, _ parent: String? = nil) -> SessionRow {
+        var s = one
+        (s.id, s.parent) = (id, parent)
+        return s
+    }
+    func tree(_ s: [SessionRow], _ folded: Set<String> = []) -> [String] {
+        SessionTree.items(s, folded: folded).map { String(repeating: "-", count: $0.depth) + $0.id }
+    }
     // The parent moves up to its newest child, and the others keep their order.
     let all = [row("child", "old"), row("new"), row("second", "old"), row("old"), row("last")]
     #expect(tree(all) == ["old", "-child", "-second", "new", "last"])
@@ -223,18 +238,28 @@ private func result(error: Bool = false) -> String {
 
 /// The original also notes when each call really started, and a fork may leave those lines out.
 @Test func forkedCallIsCountedOnceWhenTheOriginalStartedLater() throws {
-    let b = try Sandbox(), id = "toolu_01AbCdEfGhIjKlMnOp"
+    let b = try Sandbox()
+    let id = "toolu_01AbCdEfGhIjKlMnOp"
     let long = { (s: String) in s.replacingOccurrences(of: #""t1""#, with: "\"\(id)\"") }
-    let asked = long(assistant("m1", call, output: 5)), back = long(result())
+    let asked = long(assistant("m1", call, output: 5))
+    let back = long(result())
     #expect(asked.contains(id) && back.contains(id))
-    try b.append(asked + "{\"type\":\"call-started\",\"toolUseId\":\"\(id)\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"},\"timestamp\":\"2026-12-25T10:00:01.400Z\"}\n" + back)
+    try b.append(
+        asked
+            + "{\"type\":\"call-started\",\"toolUseId\":\"\(id)\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"},\"timestamp\":\"2026-12-25T10:00:01.400Z\"}\n"
+            + back)
     Thread.sleep(forTimeInterval: 0.02)
     try b.append(asked + back, to: b.dir.path + "/projects/p/a-fork.jsonl")
     try b.indexer.update()
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [1])
     #expect(try b.store.sessions().map(\.toolCalls).sorted() == [0, 1])
     // History saved before this was noticed is put right.
-    try b.store.pool.write { try $0.execute(sql: "UPDATE events SET copied = 0; DROP INDEX events_copies; ALTER TABLE usage DROP COLUMN write1h; DELETE FROM grdb_migrations WHERE identifier = 'v12'") }
+    try b.store.pool.write {
+        try $0.execute(
+            sql:
+                "UPDATE events SET copied = 0; DROP INDEX events_copies; ALTER TABLE usage DROP COLUMN write1h; DELETE FROM grdb_migrations WHERE identifier = 'v12'"
+        )
+    }
     #expect(try b.store.toolStats(since: .distantPast).map(\.calls) == [2])
     let again = try Store(url: URL(fileURLWithPath: b.store.pool.path))
     #expect(try again.toolStats(since: .distantPast).map(\.calls) == [1])
@@ -247,7 +272,9 @@ private func result(error: Bool = false) -> String {
     try b.indexer.update()
     let asked = Date(timeIntervalSince1970: Parse.date("2026-12-25T10:00:02.000Z")!)
     #expect(try b.store.unansweredCall(session: "claudeCode:s1") == "Bash: ls")
-    try b.append(#"{"type":"attachment","timestamp":"2026-12-25T10:00:03.000Z","attachment":{"type":"hook_success","hookName":"Notification","hookEvent":"Notification","exitCode":0}}"# + "\n")
+    try b.append(
+        #"{"type":"attachment","timestamp":"2026-12-25T10:00:03.000Z","attachment":{"type":"hook_success","hookName":"Notification","hookEvent":"Notification","exitCode":0}}"#
+            + "\n")
     try b.indexer.update()
     #expect(try b.store.hasProgress(session: "claudeCode:s1", since: asked) == false)
     try b.append(result())
@@ -261,7 +288,8 @@ private func reading(_ k: AlertKind, _ v: Double, key: String = "a") -> AlertRea
 }
 
 @Test func cpuAlertNeedsFiveMinutesAndIgnoresShortDips() {
-    let s = AlertSettings(), t = Date()
+    let s = AlertSettings()
+    let t = Date()
     // Samples arrive every two seconds; one 20 second dip must not restart the clock.
     var fired: [Double] = []
     var e2 = AlertEngine()
@@ -283,7 +311,8 @@ private func reading(_ k: AlertKind, _ v: Double, key: String = "a") -> AlertRea
 }
 
 @Test func alertsDoNotRepeatAfterRestartUntilCooldownEnds() {
-    let now = Date(), id = AlertEngine.id(.context, "a")
+    let now = Date()
+    let id = AlertEngine.id(.context, "a")
     var recent = AlertEngine(lastFired: [id: now - 600])
     #expect(recent.evaluate([reading(.context, 95)], settings: AlertSettings(), now: now).isEmpty)
     var old = AlertEngine(lastFired: [id: now - 3700])
@@ -291,16 +320,19 @@ private func reading(_ k: AlertKind, _ v: Double, key: String = "a") -> AlertRea
 }
 
 @Test func disabledAlertsStaySilent() {
-    var e = AlertEngine(), s = AlertSettings()
+    var e = AlertEngine()
+    var s = AlertSettings()
     s.enabled.remove(.context)
     #expect(e.evaluate([reading(.context, 99)], settings: s).isEmpty)
 }
 
 @Test func costAlertsOncePerDayAndAgainIfTheLimitIsRaised() {
-    var e = AlertEngine(), s = AlertSettings()
+    var e = AlertEngine()
+    var s = AlertSettings()
     let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
     func check(_ cost: Double, _ now: Date) -> Int {
-        e.evaluate(AlertEngine.readings(sessions: [], processes: [], costToday: api(cost), settings: s, now: now), settings: s, now: now).count
+        e.evaluate(AlertEngine.readings(sessions: [], processes: [], costToday: api(cost), settings: s, now: now), settings: s, now: now)
+            .count
     }
     #expect(check(199, noon) == 0)
     #expect(check(201, noon + 60) == 1)
@@ -315,7 +347,8 @@ private func reading(_ k: AlertKind, _ v: Double, key: String = "a") -> AlertRea
     for (i, before) in [300_000, 370_000, 390_000].enumerated() {
         try b.append(
             assistant("m\(i)", #"{"type":"text","text":"hi \#(i)"}"#, output: 5)
-                + #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-25T10:00:02.000Z","compactMetadata":{"trigger":"auto","preTokens":\#(before),"postTokens":20000}}"# + "\n",
+                + #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-25T10:00:02.000Z","compactMetadata":{"trigger":"auto","preTokens":\#(before),"postTokens":20000}}"#
+                + "\n",
             to: b.dir.path + "/projects/p/c\(i).jsonl")
     }
     try b.indexer.update()
@@ -339,15 +372,28 @@ private func reading(_ k: AlertKind, _ v: Double, key: String = "a") -> AlertRea
     // A change in ranking does not move anyone.
     #expect(ColorSlots.assign(existing: first, uses: [use("a", 99), use("b", 9), use("c", 5, daysAgo: 40)], count: 3) == first)
     // A new model takes the position of the one unused the longest.
-    #expect(ColorSlots.assign(existing: first, uses: [use("a", 99), use("b", 9), use("c", 5, daysAgo: 40), use("d", 1)], count: 3) == ["b", "d", "a"])
+    #expect(
+        ColorSlots.assign(existing: first, uses: [use("a", 99), use("b", 9), use("c", 5, daysAgo: 40), use("d", 1)], count: 3) == [
+            "b", "d", "a",
+        ])
     // With no room, models already holding a position keep it.
-    #expect(ColorSlots.assign(existing: ["b", "d", "a"], uses: [use("a", 1), use("b", 1), use("d", 1), use("e", 500)], count: 3) == ["b", "d", "a"])
+    #expect(
+        ColorSlots.assign(existing: ["b", "d", "a"], uses: [use("a", 1), use("b", 1), use("d", 1), use("e", 500)], count: 3) == [
+            "b", "d", "a",
+        ])
 }
 
-private func api(_ v: Double) -> BillingSplit { var b = BillingSplit(); b.api = v; return b }
+private func api(_ v: Double) -> BillingSplit {
+    var b = BillingSplit()
+    b.api = v
+    return b
+}
 
 @Test func signInFollowsClaudeCodesOwnOrder() {
-    let max = ClaudeAccount(json: Data(#"{"oauthAccount":{"organizationType":"claude_max","billingType":"stripe_subscription","subscriptionCreatedAt":"2026-12-06T00:56:48.477230Z","hasExtraUsageEnabled":false}}"#.utf8))
+    let max = ClaudeAccount(
+        json: Data(
+            #"{"oauthAccount":{"organizationType":"claude_max","billingType":"stripe_subscription","subscriptionCreatedAt":"2026-12-06T00:56:48.477230Z","hasExtraUsageEnabled":false}}"#
+                .utf8))
     let console = ClaudeAccount(json: Data(#"{"oauthAccount":{"organizationType":"api_individual","billingType":"prepaid"}}"#.utf8))
     #expect(max?.plan == "Claude Max" && max?.isSubscription == true && max?.since != nil)
     #expect(SignIn.billing([], account: max) == .subscription)
@@ -361,7 +407,8 @@ private func api(_ v: Double) -> BillingSplit { var b = BillingSplit(); b.api = 
 
 @Test func onlyTheNamesOfSignInVariablesAreRead() {
     func block(_ args: [String], _ env: [String]) -> [UInt8] {
-        withUnsafeBytes(of: Int32(args.count)) { Array($0) } + Array("/bin/x".utf8) + [0, 0, 0] + (args + env).flatMap { Array($0.utf8) + [0] }
+        withUnsafeBytes(of: Int32(args.count)) { Array($0) } + Array("/bin/x".utf8) + [0, 0, 0]
+            + (args + env).flatMap { Array($0.utf8) + [0] }
     }
     // An argument that looks like a variable does not count, and neither does one switched off.
     let b = block(["x", "ANTHROPIC_API_KEY=arg"], ["PATH=/bin", "CLAUDE_CODE_USE_VERTEX=0", "CLAUDE_CODE_USE_BEDROCK=1"])
@@ -400,9 +447,11 @@ private func api(_ v: Double) -> BillingSplit { var b = BillingSplit(); b.api = 
 }
 
 @Test func planUsageDoesNotTriggerTheCostAlertUnlessIncluded() throws {
-    var s = try JSONDecoder().decode(AlertSettings.self, from: Data(#"{"enabled":["cost"],"cpuPercent":150,"memoryGB":4,"contextPercent":90,"dailyCost":20}"#.utf8))
+    var s = try JSONDecoder().decode(
+        AlertSettings.self, from: Data(#"{"enabled":["cost"],"cpuPercent":150,"memoryGB":4,"contextPercent":90,"dailyCost":20}"#.utf8))
     #expect(s.cpuPercent == 150 && s.costIncludesPlan == nil)
-    var used = BillingSplit(); used.subscription = 500
+    var used = BillingSplit()
+    used.subscription = 500
     func fires() -> Int {
         var e = AlertEngine()
         return e.evaluate(AlertEngine.readings(sessions: [], processes: [], costToday: used, settings: s), settings: s).count
@@ -425,7 +474,8 @@ private func api(_ v: Double) -> BillingSplit { var b = BillingSplit(); b.api = 
 
 @Test func longTextIsReadableAfterTheAgentDeletesItsFile() throws {
     let b = try Sandbox()
-    let long = String(repeating: "word ", count: 2000), output = String(repeating: "line ", count: 3000)
+    let long = String(repeating: "word ", count: 2000)
+    let output = String(repeating: "line ", count: 3000)
     try b.append(assistant("m1", #"{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"\#(long)"}}"#, output: 5))
     try b.indexer.update()
     #expect(try b.store.saveFullText() == 1)
@@ -494,7 +544,8 @@ private func session(status: SessionStatus = .working, estimated: Bool = false, 
 }
 private func process(_ pid: Int32, cpu: Double) -> AgentProcess {
     AgentProcess(
-        pid: pid, ppid: 1, root: 10, name: "x", role: "", client: .claudeCode, cwd: "", started: Date(timeIntervalSince1970: 0), cpu: cpu, memory: 0,
+        pid: pid, ppid: 1, root: 10, name: "x", role: "", client: .claudeCode, cwd: "", started: Date(timeIntervalSince1970: 0), cpu: cpu,
+        memory: 0,
         watts: 0, threads: 1)
 }
 
@@ -532,7 +583,8 @@ private func process(_ pid: Int32, cpu: Double) -> AgentProcess {
     #expect(try b.store.failures(since: .distantPast) == ["claudeCode:s1": 1])
     #expect(try b.store.failures(since: Date(timeIntervalSince1970: 4e9)).isEmpty)
     var e = AlertEngine()
-    let s = AlertSettings(), t = Date()
+    let s = AlertSettings()
+    let t = Date()
     #expect(e.evaluate([reading(.failures, 4)], settings: s, now: t).isEmpty)
     #expect(e.evaluate([reading(.failures, 5)], settings: s, now: t + 2).count == 1)
     #expect(e.evaluate([reading(.failures, 6)], settings: s, now: t + 4).isEmpty)
@@ -576,7 +628,9 @@ private func process(_ pid: Int32, cpu: Double) -> AgentProcess {
     func alerts(_ minutes: Double) throws -> Int {
         var s = try session(status: .idle, quietFor: minutes, now: now)
         s.contextLimit = 1000
-        return AlertEngine.readings(sessions: [s], processes: [], costToday: BillingSplit(), settings: AlertSettings(), now: now).filter { $0.kind == .context }.count
+        return AlertEngine.readings(sessions: [s], processes: [], costToday: BillingSplit(), settings: AlertSettings(), now: now).filter {
+            $0.kind == .context
+        }.count
     }
     #expect(try alerts(5) == 1)
     #expect(try alerts(90) == 0)
@@ -585,7 +639,9 @@ private func process(_ pid: Int32, cpu: Double) -> AgentProcess {
 @Test func longHookOutputIsKept() throws {
     let b = try Sandbox()
     let out = String(repeating: "note ", count: 1000)
-    try b.append(#"{"type":"attachment","timestamp":"2026-12-25T10:00:01.000Z","attachment":{"type":"hook_success","hookName":"Start","hookEvent":"SessionStart","command":"run","stdout":"\#(out)","exitCode":0}}"# + "\n")
+    try b.append(
+        #"{"type":"attachment","timestamp":"2026-12-25T10:00:01.000Z","attachment":{"type":"hook_success","hookName":"Start","hookEvent":"SessionStart","command":"run","stdout":"\#(out)","exitCode":0}}"#
+            + "\n")
     try b.append(assistant("m1", call, output: 5))
     try b.indexer.update()
     try b.store.saveFullText()

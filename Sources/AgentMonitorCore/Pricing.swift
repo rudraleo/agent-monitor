@@ -9,7 +9,9 @@ import Foundation
 public enum Pricing {
     public struct Rate {
         var input, write5m, write1h, read, output: Double
-        static func gemini(_ input: Double, _ read: Double, _ output: Double) -> Rate { Rate(input: input, write5m: input, write1h: input, read: read, output: output) }
+        static func gemini(_ input: Double, _ read: Double, _ output: Double) -> Rate {
+            Rate(input: input, write5m: input, write1h: input, read: read, output: output)
+        }
     }
 
     /// Longest matching prefix wins, so "claude-opus-5-6" beats "claude-opus-5".

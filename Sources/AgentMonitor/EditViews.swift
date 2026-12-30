@@ -16,9 +16,13 @@ struct TextFileSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.kind == .keybinding ? "Keyboard shortcuts" : item.name).font(.title3.weight(.semibold))
-                Text((item.textFile ?? "").replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text((item.textFile ?? "").replacingOccurrences(of: NSHomeDirectory(), with: "~")).font(.caption).foregroundStyle(
+                    .secondary
+                ).textSelection(.enabled)
             }
-            if file == nil, error == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+            if file == nil, error == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
                 TextEditor(text: $text)
                     .font(.system(size: 12, design: .monospaced)).autocorrectionDisabled().disabled(file == nil)
                     .scrollContentBackground(.hidden).padding(8)
@@ -28,7 +32,9 @@ struct TextFileSheet: View {
             }
             if let error { Text(error).font(.callout).foregroundStyle(Palette.critical).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Text(file?.exists == false ? "This file will be created." : "The current version is backed up before saving.").font(.caption).foregroundStyle(.secondary)
+                Text(file?.exists == false ? "This file will be created." : "The current version is backed up before saving.").font(
+                    .caption
+                ).foregroundStyle(.secondary)
                 Spacer()
                 Button(changed ? "Discard Changes" : "Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") { Task { await save() } }.keyboardShortcut("s").disabled(!changed || saving || x.busy != nil)
@@ -51,8 +57,15 @@ struct TextFileSheet: View {
         guard let file else { return }
         saving = true
         defer { saving = false }
-        let tools = x.tools, text = text
-        if await x.change("Saving \(item.name)", done: "\(item.name) was saved. New sessions will use it.", { try tools.save(text, to: file) }) { dismiss() } else { error = x.notice?.text }
+        let tools = x.tools
+        let text = text
+        if await x.change(
+            "Saving \(item.name)", done: "\(item.name) was saved. New sessions will use it.", { try tools.save(text, to: file) })
+        {
+            dismiss()
+        } else {
+            error = x.notice?.text
+        }
     }
 }
 
@@ -80,7 +93,8 @@ struct PreferencesPanel: View {
                 }
                 if p.id != x.preferences.last?.id { Divider() }
             }
-            Text("Permission settings are not here on purpose. Change those in Claude Code with /permissions.").font(.caption).foregroundStyle(.tertiary)
+            Text("Permission settings are not here on purpose. Change those in Claude Code with /permissions.").font(.caption)
+                .foregroundStyle(.tertiary)
         }
     }
     private func label(_ p: ClaudePreference, _ v: ClaudePreference.Value) -> String {

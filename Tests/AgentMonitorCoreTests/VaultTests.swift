@@ -11,7 +11,8 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let url = dir.appendingPathComponent("c.sqlite"), key = SymmetricKey(size: .bits256)
+        let url = dir.appendingPathComponent("c.sqlite")
+        let key = SymmetricKey(size: .bits256)
         do {
             let a = try Archive(url: url)
             try a.save([.init(event: 1, ts: 1, input: long, output: nil), .init(event: 2, ts: 2, input: "x", output: "Crème brûlée")])
@@ -26,7 +27,9 @@ import Testing
         }
         // Neither the text nor its words are left in the file.
         let raw = try Data(contentsOf: url)
-        #expect(raw.range(of: Data("marmalade".utf8)) == nil && raw.range(of: Data("filler".utf8)) == nil && raw.range(of: Data("bvx".utf8)) == nil)
+        #expect(
+            raw.range(of: Data("marmalade".utf8)) == nil && raw.range(of: Data("filler".utf8)) == nil
+                && raw.range(of: Data("bvx".utf8)) == nil)
 
         let b = try Archive(url: url)
         #expect(b.isLocked && b.body(event: 1, ts: 1)?.input == nil && b.find("marmalade").isEmpty)
@@ -45,7 +48,11 @@ import Testing
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("c.sqlite")
-        do { let a = try Archive(url: url); try a.save([.init(event: 1, ts: 1, input: long, output: nil)]); try a.encrypt(SymmetricKey(size: .bits256)) }
+        do {
+            let a = try Archive(url: url)
+            try a.save([.init(event: 1, ts: 1, input: long, output: nil)])
+            try a.encrypt(SymmetricKey(size: .bits256))
+        }
         let b = try Archive(url: url)
         try b.removeAll()
         #expect(!b.isEncrypted)

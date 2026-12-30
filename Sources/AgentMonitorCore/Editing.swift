@@ -20,7 +20,9 @@ extension AgentTools {
     public func open(_ path: String) throws -> OpenText {
         guard FileManager.default.fileExists(atPath: path) else { return OpenText(path: path, text: "", original: nil) }
         guard let d = FileManager.default.contents(atPath: path) else { throw ToolError("This file can't be read.") }
-        guard d.count <= 1 << 20, let text = String(data: d, encoding: .utf8) else { throw ToolError("This file is too large or isn't plain text.") }
+        guard d.count <= 1 << 20, let text = String(data: d, encoding: .utf8) else {
+            throw ToolError("This file is too large or isn't plain text.")
+        }
         return OpenText(path: path, text: text, original: d)
     }
 
@@ -28,9 +30,12 @@ extension AgentTools {
     public func save(_ text: String, to file: OpenText) throws {
         // Writes through a link, so the link itself stays.
         let url = URL(fileURLWithPath: file.path).resolvingSymlinksInPath()
-        if url.pathExtension == "json", PluginContents.object(Data(text.utf8)) == nil { throw ToolError("This isn't valid JSON, so nothing was saved.") }
+        if url.pathExtension == "json", PluginContents.object(Data(text.utf8)) == nil {
+            throw ToolError("This isn't valid JSON, so nothing was saved.")
+        }
         guard FileManager.default.contents(atPath: url.path) == file.original else {
-            throw ToolError("\(url.lastPathComponent) was changed by something else after you opened it. Copy your text, then open it again.")
+            throw ToolError(
+                "\(url.lastPathComponent) was changed by something else after you opened it. Copy your text, then open it again.")
         }
         var mode: Any = 0o644
         if let old = file.original {
@@ -49,7 +54,9 @@ extension AgentTools {
 /// Permission settings are left out on purpose.
 public struct ClaudePreference: Identifiable, Sendable {
     public enum Value: Hashable, Sendable {
-        case on(Bool), text(String), number(Int)
+        case on(Bool)
+        case text(String)
+        case number(Int)
         var json: Any {
             switch self {
             case .on(let v): v
@@ -61,7 +68,8 @@ public struct ClaudePreference: Identifiable, Sendable {
             switch self {
             case .on(let v): v ? "On" : "Off"
             case .number(let v): v.formatted()
-            case .text(let v): v.replacingOccurrences(of: "_", with: " ").prefix(1).uppercased() + v.replacingOccurrences(of: "_", with: " ").dropFirst()
+            case .text(let v):
+                v.replacingOccurrences(of: "_", with: " ").prefix(1).uppercased() + v.replacingOccurrences(of: "_", with: " ").dropFirst()
             }
         }
         init?(_ any: Any?) {
@@ -89,15 +97,25 @@ public struct ClaudePreference: Identifiable, Sendable {
     }
 
     static let all = [
-        Self("cleanupPeriodDays", "Keep sessions for", "Days before Claude Code deletes its own session files.", [7, 14, 30, 60, 90, 180, 365].map(Value.number), normal: "30"),
-        Self("effortLevel", "Effort", "How much the model thinks before it answers.", words: ["low", "medium", "high", "xhigh"], normal: "Set by the model"),
+        Self(
+            "cleanupPeriodDays", "Keep sessions for", "Days before Claude Code deletes its own session files.",
+            [7, 14, 30, 60, 90, 180, 365].map(Value.number), normal: "30"),
+        Self(
+            "effortLevel", "Effort", "How much the model thinks before it answers.", words: ["low", "medium", "high", "xhigh"],
+            normal: "Set by the model"),
         Self("autoMemoryEnabled", "Automatic memory", "Lets Claude save what it learns about a project.", normal: true),
         Self("autoCompactEnabled", "Compact automatically", "Shortens the conversation when the context is nearly full.", normal: true),
         Self("fileCheckpointingEnabled", "File checkpoints", "Copies edited files so /rewind can restore them.", normal: true),
-        Self("autoUpdatesChannel", "Updates", "Stable is about a week older and skips versions with major problems.", words: ["stable", "latest"], normal: "Latest"),
-        Self("theme", "Theme", "Colours in the terminal.", words: ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"], normal: "Dark"),
+        Self(
+            "autoUpdatesChannel", "Updates", "Stable is about a week older and skips versions with major problems.",
+            words: ["stable", "latest"], normal: "Latest"),
+        Self(
+            "theme", "Theme", "Colours in the terminal.",
+            words: ["auto", "dark", "light", "dark-daltonized", "light-daltonized", "dark-ansi", "light-ansi"], normal: "Dark"),
         Self("editorMode", "Typing mode", "Keys used in the prompt.", words: ["normal", "vim"], normal: "Normal"),
-        Self("preferredNotifChannel", "Terminal notifications", "How the terminal says a task is done.", words: ["auto", "terminal_bell", "iterm2", "iterm2_with_bell", "kitty", "ghostty", "notifications_disabled"], normal: "Auto"),
+        Self(
+            "preferredNotifChannel", "Terminal notifications", "How the terminal says a task is done.",
+            words: ["auto", "terminal_bell", "iterm2", "iterm2_with_bell", "kitty", "ghostty", "notifications_disabled"], normal: "Auto"),
         Self("agentPushNotifEnabled", "Notifications on your phone", "Sent when Remote Control is connected.", normal: false),
         Self("awaySummaryEnabled", "Recap when you return", "One line about what happened while you were away.", normal: true),
         Self("prefersReducedMotion", "Reduce motion", "Fewer animations.", normal: false),

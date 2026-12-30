@@ -24,7 +24,8 @@ struct SessionFiles: View {
                             .help(f.path)
                         }
                         TableColumn("Changed by") { f in
-                            Text(f.calls.isEmpty ? "Seen in git" : f.calls.count == 1 ? "1 edit" : "\(f.calls.count) edits").foregroundStyle(f.calls.isEmpty ? .secondary : .primary)
+                            Text(f.calls.isEmpty ? "Seen in git" : f.calls.count == 1 ? "1 edit" : "\(f.calls.count) edits")
+                                .foregroundStyle(f.calls.isEmpty ? .secondary : .primary)
                         }
                         .width(110)
                         TableColumn("Last edit") { f in if let d = f.last { Text(d, format: .relative(presentation: .named)) } }.width(120)
@@ -43,11 +44,17 @@ struct SessionFiles: View {
                                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                                 }
                                 if session.machine.isEmpty {
-                                    Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)]) }
-                                        .controlSize(.small).disabled(!FileManager.default.fileExists(atPath: f.path))
+                                    Button("Show in Finder", systemImage: "folder") {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)])
+                                    }
+                                    .controlSize(.small).disabled(!FileManager.default.fileExists(atPath: f.path))
                                 }
                             }
-                            if git == nil || showsCalls { EditCalls(calls: f.calls).id(f.id) } else if let git { DiffView(git: git, path: f.path).id(f.id) }
+                            if git == nil || showsCalls {
+                                EditCalls(calls: f.calls).id(f.id)
+                            } else if let git {
+                                DiffView(git: git, path: f.path).id(f.id)
+                            }
                         }
                         Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -56,8 +63,10 @@ struct SessionFiles: View {
             } else if files == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView("No changed files", systemImage: "doc", description: Text("This session has not edited a file with its own tools."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView(
+                    "No changed files", systemImage: "doc", description: Text("This session has not edited a file with its own tools.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: ReloadKey(input: session.id, revision: model.revision)) {
@@ -86,7 +95,10 @@ struct SessionFiles: View {
         }
     }
 
-    private struct Look { let session: String, at: Date; var fresh: [ChangedFile] }
+    private struct Look {
+        let session: String, at: Date
+        var fresh: [ChangedFile]
+    }
     private func show(_ all: [ChangedFile]) {
         files = all
         if !all.contains(where: { $0.id == selected }) { selected = all.first?.id }
@@ -94,12 +106,16 @@ struct SessionFiles: View {
 
     private var note: String {
         guard session.machine.isEmpty else { return "This session ran on another computer, so only its own edits can be shown." }
-        guard git != nil else { return "The folder is not in a git project, or git is not installed, so only the agent's own edits can be shown." }
-        return "The difference is from the last commit before this session to the file as it is now, so it includes changes made by you or other agents. Files an agent changed with a command appear only while its session is open."
+        guard git != nil else {
+            return "The folder is not in a git project, or git is not installed, so only the agent's own edits can be shown."
+        }
+        return
+            "The difference is from the last commit before this session to the file as it is now, so it includes changes made by you or other agents. Files an agent changed with a command appear only while its session is open."
     }
     private func folder(_ f: ChangedFile) -> String {
         let d = (f.path as NSString).deletingLastPathComponent
-        return d == session.cwd ? "" : d.hasPrefix(session.cwd + "/") ? String(d.dropFirst(session.cwd.count + 1)) : (d as NSString).abbreviatingWithTildeInPath
+        return d == session.cwd
+            ? "" : d.hasPrefix(session.cwd + "/") ? String(d.dropFirst(session.cwd.count + 1)) : (d as NSString).abbreviatingWithTildeInPath
     }
 }
 
@@ -120,13 +136,16 @@ private struct DiffView: View {
                                 .foregroundStyle(l.hasPrefix("@@") ? .secondary : .primary)
                                 .padding(.horizontal, 6).padding(.vertical, 1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(l.hasPrefix("+") ? Palette.good.opacity(0.16) : l.hasPrefix("-") ? Palette.critical.opacity(0.14) : .clear)
+                                .background(
+                                    l.hasPrefix("+")
+                                        ? Palette.good.opacity(0.16) : l.hasPrefix("-") ? Palette.critical.opacity(0.14) : .clear)
                         }
                     }
                 }
                 .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
             } else {
-                Text(lines == nil ? "Comparing…" : "No difference since the session started. The change may have been undone.").foregroundStyle(.secondary)
+                Text(lines == nil ? "Comparing…" : "No difference since the session started. The change may have been undone.")
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -141,8 +160,8 @@ private struct DiffView: View {
         }
     }
 }
-private extension [Substring] {
-    var trimmed: [Substring] { last == "" ? Array(dropLast()) : self }
+extension [Substring] {
+    fileprivate var trimmed: [Substring] { last == "" ? Array(dropLast()) : self }
 }
 
 private struct EditCalls: View {
@@ -152,7 +171,9 @@ private struct EditCalls: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 6) {
                 ForEach(calls.reversed()) { e in
-                    EventCell(event: e, showsSession: false, expanded: open.contains(e.id)) { if open.remove(e.id) == nil { open.insert(e.id) } }
+                    EventCell(event: e, showsSession: false, expanded: open.contains(e.id)) {
+                        if open.remove(e.id) == nil { open.insert(e.id) }
+                    }
                 }
             }
         }
@@ -179,8 +200,19 @@ struct SessionCompare: View {
                 VStack(spacing: 14) {
                     HStack {
                         Text("Compare with")
-                        Picker("Compare with", selection: Binding { other.id } set: { otherID = $0 }) {
-                            ForEach(others.prefix(200)) { s in Text("\(String(s.title.prefix(60))) (\(s.project), \(s.last.formatted(date: .abbreviated, time: .shortened)))").tag(s.id) }
+                        Picker(
+                            "Compare with",
+                            selection: Binding {
+                                other.id
+                            } set: {
+                                otherID = $0
+                            }
+                        ) {
+                            ForEach(others.prefix(200)) { s in
+                                Text(
+                                    "\(String(s.title.prefix(60))) (\(s.project), \(s.last.formatted(date: .abbreviated, time: .shortened)))"
+                                ).tag(s.id)
+                            }
                         }
                         .labelsHidden()
                         Spacer()
@@ -199,7 +231,10 @@ struct SessionCompare: View {
                             row("Project", other) { $0.project }
                             row("Branch", other) { $0.branch.isEmpty ? "None" : $0.branch }
                             row("Started", other) { $0.started.formatted(date: .abbreviated, time: .shortened) }
-                            row("From start to last activity", other) { Duration.seconds(max(0, $0.lastActivity.timeIntervalSince($0.started))).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2)) }
+                            row("From start to last activity", other) {
+                                Duration.seconds(max(0, $0.lastActivity.timeIntervalSince($0.started))).formatted(
+                                    .units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2))
+                            }
                             Divider()
                             row("Cost", other) { Format.cost($0) }
                             row("New input tokens", other) { Format.tokens($0.tokensIn) }
@@ -209,7 +244,11 @@ struct SessionCompare: View {
                             row("Compactions", other) { $0.compactions.formatted() }
                             Divider()
                             row("Tool calls", other) { $0.toolCalls.formatted() }
-                            row("Failed calls", other) { s in s.toolCalls == 0 ? "0" : "\(s.toolErrors) (\((Double(s.toolErrors) / Double(s.toolCalls)).formatted(.percent.precision(.fractionLength(0)))))" }
+                            row("Failed calls", other) { s in
+                                s.toolCalls == 0
+                                    ? "0"
+                                    : "\(s.toolErrors) (\((Double(s.toolErrors) / Double(s.toolCalls)).formatted(.percent.precision(.fractionLength(0)))))"
+                            }
                             row("Subagents", other) { $0.subagents.formatted() }
                             cells("Files edited", files.0.formatted(), files.1.formatted())
                         }
@@ -218,7 +257,10 @@ struct SessionCompare: View {
                     if !tools.isEmpty {
                         Panel("Calls by tool", symbol: "wrench.and.screwdriver") {
                             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
-                                ForEach(tools.sorted { ($0.value.0 + $0.value.1, $1.key) > ($1.value.0 + $1.value.1, $0.key) }.prefix(15), id: \.key) { t in
+                                ForEach(
+                                    tools.sorted { ($0.value.0 + $0.value.1, $1.key) > ($1.value.0 + $1.value.1, $0.key) }.prefix(15),
+                                    id: \.key
+                                ) { t in
                                     cells(t.key, t.value.0.formatted(), t.value.1.formatted())
                                 }
                             }
@@ -230,7 +272,10 @@ struct SessionCompare: View {
             .task(id: ReloadKey(input: other.id, revision: model.revision)) {
                 let (a, b) = (session, other)
                 let r = await model.query { s in
-                    (try s.toolStats(since: .distantPast, session: a.id), try s.toolStats(since: .distantPast, session: b.id), try s.changedFiles(a, ownOnly: true).count, try s.changedFiles(b, ownOnly: true).count)
+                    (
+                        try s.toolStats(since: .distantPast, session: a.id), try s.toolStats(since: .distantPast, session: b.id),
+                        try s.changedFiles(a, ownOnly: true).count, try s.changedFiles(b, ownOnly: true).count
+                    )
                 }
                 guard let r, !Task.isCancelled else { return }
                 var t: [String: (Int, Int)] = [:]
@@ -239,11 +284,14 @@ struct SessionCompare: View {
                 (tools, files) = (t, (r.2, r.3))
             }
         } else {
-            ContentUnavailableView("Nothing to compare with", systemImage: "rectangle.split.2x1", description: Text("This is the only session so far."))
+            ContentUnavailableView(
+                "Nothing to compare with", systemImage: "rectangle.split.2x1", description: Text("This is the only session so far."))
         }
     }
 
-    private func row(_ name: String, _ other: SessionRow, _ value: (SessionRow) -> String) -> some View { cells(name, value(session), value(other)) }
+    private func row(_ name: String, _ other: SessionRow, _ value: (SessionRow) -> String) -> some View {
+        cells(name, value(session), value(other))
+    }
     private func cells(_ name: String, _ a: String, _ b: String) -> some View {
         GridRow {
             Text(name).foregroundStyle(.secondary).frame(minWidth: 170, alignment: .leading)

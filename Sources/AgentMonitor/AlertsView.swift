@@ -58,7 +58,8 @@ extension AlertKind {
         case .needsYou: "An agent is waiting for a permission or an answer. Turn this on for each agent in Settings > Connect."
         case .waiting: "It has been your turn in an open session for this long."
         case .tokens: "One session has used this many tokens, cached ones included."
-        case .stuck: "A session that reports its status is marked as working, but nothing has happened for this long and nothing it started is using the CPU."
+        case .stuck:
+            "A session that reports its status is marked as working, but nothing has happened for this long and nothing it started is using the CPU."
         case .failures: "This many tool calls or API requests fail in one session within 10 minutes."
         case .cpu: "An agent and everything it started stay above this for 5 minutes. 100% is one core."
         case .memory: "An agent and everything it started stay above this for a minute."
@@ -68,7 +69,8 @@ extension AlertKind {
         case .planLimit: "This much of a plan's allowance is used, as the agent reports it."
         case .loop: "The same call fails this many times within 10 minutes, or one file is edited twice as often while calls fail."
         case .clash: "Two sessions are working in the same folder at the same time, so each can overwrite the other's changes."
-        case .risky: "An agent deleted files, forced a push, opened a file with secrets or did something else that is hard to undo. It tells you afterwards and stops nothing. The Tools page lists them all."
+        case .risky:
+            "An agent deleted files, forced a push, opened a file with secrets or did something else that is hard to undo. It tells you afterwards and stops nothing. The Tools page lists them all."
         case .weekly: "What last week cost next to the week before, and the top projects. Shown once, when a new week has begun."
         }
     }
@@ -80,83 +82,117 @@ struct AlertsView: View {
     @State private var history: [FiredAlert] = []
     @State private var blocked = false
 
-    var body: some View {
+    @ViewBuilder private var blockedNotice: some View {
+        if blocked {
+            HStack {
+                Label {
+                    Text("macOS is not showing notifications from Agent Monitor.")
+                } icon: {
+                    Image(systemName: "bell.slash.fill").foregroundStyle(Palette.warning)
+                }
+                Spacer()
+                Button("Open Notification Settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                }
+            }
+            .card(padding: 14, radius: 12)
+        }
+    }
+
+    private var kindsPanel: some View {
+        Panel("Alert me when", symbol: "bell") {
+            ForEach(AlertKind.allCases) { k in
+                HStack(spacing: 12) {
+                    Image(systemName: k.symbol).foregroundStyle(k.tint).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(k.label)
+                        Text(k.explanation).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    setting(k)
+                    Toggle(
+                        k.label,
+                        isOn: Binding(
+                            get: { model.alertSettings.enabled.contains(k) },
+                            set: { if $0 { model.alertSettings.enabled.insert(k) } else { model.alertSettings.enabled.remove(k) } })
+                    )
+                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                }
+                if k != AlertKind.allCases.last { Divider() }
+            }
+        }
+    }
+
+    private var historyPanel: some View {
+        Panel("Recent alerts", symbol: "clock") {
+            if model.unseenAlerts > 0 { Button("Mark All as Seen") { Task { await model.markSeen() } }.controlSize(.small) }
+        } content: {
+            if history.isEmpty { Text("No alerts yet.").foregroundStyle(.secondary) }
+            ForEach(history) { a in
+                row(a)
+            }
+        }
+    }
+
+    /// What can be set for a kind of alert, besides turning it on.
+    @ViewBuilder private func setting(_ k: AlertKind) -> some View {
         @Bindable var model = model
+        switch k {
+        case .needsYou, .budget, .clash, .risky, .weekly: EmptyView()
+        case .loop: limit(k, $model.alertSettings.loopCount, unit: "", step: 1, in: 2...100)
+        case .planLimit: limit(k, $model.alertSettings.planPercent, unit: "%", step: 5, in: 10...100)
+        case .waiting: limit(k, $model.alertSettings.waitingMinutes, unit: "min", step: 5, in: 1...1440)
+        case .tokens: limit(k, $model.alertSettings.tokenMillions, unit: "M", step: 10, in: 1...100_000)
+        case .stuck: limit(k, $model.alertSettings.stuckMinutes, unit: "min", step: 5, in: 2...240)
+        case .failures: limit(k, $model.alertSettings.failureCount, unit: "", step: 1, in: 2...100)
+        case .cpu: limit(k, $model.alertSettings.cpuPercent, unit: "%", step: 50, in: 50...3200)
+        case .memory: limit(k, $model.alertSettings.memoryGB, unit: "GB", step: 1, in: 1...512)
+        case .context: limit(k, $model.alertSettings.contextPercent, unit: "%", step: 5, in: 10...100)
+        case .cost:
+            Toggle(
+                "Include plan usage",
+                isOn: Binding(
+                    get: { model.alertSettings.costIncludesPlan == true },
+                    set: { model.alertSettings.costIncludesPlan = $0 })
+            )
+            .toggleStyle(.checkbox).font(.caption).disabled(!model.alertSettings.enabled.contains(.cost))
+            limit(k, $model.alertSettings.dailyCost, unit: "USD", step: 25, in: 1...100_000)
+        }
+    }
+
+    private func row(_ a: FiredAlert) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                if !a.seen { Task { await model.markSeen(a) } }
+                if let s = a.session { nav.open(session: s) }
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Circle().fill(a.seen ? .clear : Color.accentColor).frame(width: 7, height: 7).padding(.top, 5)
+                        .accessibilityLabel(a.seen ? "Seen" : "Not seen")
+                    Image(systemName: a.kind.symbol).foregroundStyle(a.kind.tint).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.title).fontWeight(a.seen ? .regular : .semibold).lineLimit(1)
+                        Text(a.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                    Text(a.ts, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(a.session == nil ? "" : "Open this session")
+            Button("Mark as seen", systemImage: "checkmark") { Task { await model.markSeen(a) } }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Mark as seen")
+                .opacity(a.seen ? 0 : 1).disabled(a.seen).accessibilityHidden(a.seen)
+        }
+    }
+
+    var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                if blocked {
-                    HStack {
-                        Label { Text("macOS is not showing notifications from Agent Monitor.") } icon: { Image(systemName: "bell.slash.fill").foregroundStyle(Palette.warning) }
-                        Spacer()
-                        Button("Open Notification Settings") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-                        }
-                    }
-                    .card(padding: 14, radius: 12)
-                }
-                Panel("Alert me when", symbol: "bell") {
-                    ForEach(AlertKind.allCases) { k in
-                        HStack(spacing: 12) {
-                            Image(systemName: k.symbol).foregroundStyle(k.tint).frame(width: 20)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(k.label)
-                                Text(k.explanation).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            switch k {
-                            case .needsYou, .budget, .clash, .risky, .weekly: EmptyView()
-                            case .loop: limit(k, $model.alertSettings.loopCount, unit: "", step: 1, in: 2...100)
-                            case .planLimit: limit(k, $model.alertSettings.planPercent, unit: "%", step: 5, in: 10...100)
-                            case .waiting: limit(k, $model.alertSettings.waitingMinutes, unit: "min", step: 5, in: 1...1440)
-                            case .tokens: limit(k, $model.alertSettings.tokenMillions, unit: "M", step: 10, in: 1...100_000)
-                            case .stuck: limit(k, $model.alertSettings.stuckMinutes, unit: "min", step: 5, in: 2...240)
-                            case .failures: limit(k, $model.alertSettings.failureCount, unit: "", step: 1, in: 2...100)
-                            case .cpu: limit(k, $model.alertSettings.cpuPercent, unit: "%", step: 50, in: 50...3200)
-                            case .memory: limit(k, $model.alertSettings.memoryGB, unit: "GB", step: 1, in: 1...512)
-                            case .context: limit(k, $model.alertSettings.contextPercent, unit: "%", step: 5, in: 10...100)
-                            case .cost:
-                                Toggle("Include plan usage", isOn: Binding(
-                                    get: { model.alertSettings.costIncludesPlan == true }, set: { model.alertSettings.costIncludesPlan = $0 }))
-                                    .toggleStyle(.checkbox).font(.caption).disabled(!model.alertSettings.enabled.contains(.cost))
-                                limit(k, $model.alertSettings.dailyCost, unit: "USD", step: 25, in: 1...100_000)
-                            }
-                            Toggle(k.label, isOn: Binding(
-                                get: { model.alertSettings.enabled.contains(k) },
-                                set: { if $0 { model.alertSettings.enabled.insert(k) } else { model.alertSettings.enabled.remove(k) } }))
-                                .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                        }
-                        if k != AlertKind.allCases.last { Divider() }
-                    }
-                }
+                blockedNotice
+                kindsPanel
                 WebhooksPanel()
-                Panel("Recent alerts", symbol: "clock") {
-                    if model.unseenAlerts > 0 { Button("Mark All as Seen") { Task { await model.markSeen() } }.controlSize(.small) }
-                } content: {
-                    if history.isEmpty { Text("No alerts yet.").foregroundStyle(.secondary) }
-                    ForEach(history) { a in
-                        HStack(alignment: .top, spacing: 8) {
-                            Button {
-                                if !a.seen { Task { await model.markSeen(a) } }
-                                if let s = a.session { nav.open(session: s) }
-                            } label: { HStack(alignment: .top, spacing: 12) {
-                                Circle().fill(a.seen ? .clear : Color.accentColor).frame(width: 7, height: 7).padding(.top, 5)
-                                    .accessibilityLabel(a.seen ? "Seen" : "Not seen")
-                                Image(systemName: a.kind.symbol).foregroundStyle(a.kind.tint).frame(width: 20)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(a.title).fontWeight(a.seen ? .regular : .semibold).lineLimit(1)
-                                    Text(a.body).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                }
-                                Spacer()
-                                Text(a.ts, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.tertiary)
-                            }
-                            .contentShape(Rectangle()) }
-                            .buttonStyle(.plain).help(a.session == nil ? "" : "Open this session")
-                            Button("Mark as seen", systemImage: "checkmark") { Task { await model.markSeen(a) } }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Mark as seen")
-                                .opacity(a.seen ? 0 : 1).disabled(a.seen).accessibilityHidden(a.seen)
-                        }
-                    }
-                }
+                historyPanel
             }
             .padding(20).frame(maxWidth: 820).frame(maxWidth: .infinity)
         }

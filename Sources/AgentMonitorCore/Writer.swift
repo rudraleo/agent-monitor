@@ -39,7 +39,8 @@ struct Writer {
 
     /// The start of a text with secrets hidden before it is cut, so none is left half shown.
     static func safe(_ s: String, _ max: Int = 1500) -> String {
-        let start = s.utf8.count > 6000 ? String(s.prefix(6000)) : s, m = Redact.text(start)
+        let start = s.utf8.count > 6000 ? String(s.prefix(6000)) : s
+        let m = Redact.text(start)
         // When a long key was most of the start, more is needed, or this would not count as shortened.
         return clip(start.utf8.count < s.utf8.count && m.utf8.count <= max ? Redact.text(s) : m, max)
     }
@@ -95,7 +96,10 @@ struct Writer {
     }
 
     private func keep(_ long: LongText, _ callID: String, _ set: (inout Archive.Body) -> Void) throws {
-        guard let r = try Row.fetchOne(db, sql: "SELECT id, ts FROM events WHERE session = ? AND call_id = ?", arguments: [file.session, callID]) else { return }
+        guard
+            let r = try Row.fetchOne(
+                db, sql: "SELECT id, ts FROM events WHERE session = ? AND call_id = ?", arguments: [file.session, callID])
+        else { return }
         var b = long.bodies[r["id"]] ?? Archive.Body(event: r["id"], ts: r["ts"])
         b.ts = r["ts"]
         set(&b)

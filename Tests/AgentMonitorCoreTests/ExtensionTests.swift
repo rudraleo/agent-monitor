@@ -17,7 +17,9 @@ private final class Home {
 }
 
 @Suite struct ExtensionTests {
-    private static let ownBackups: Void = { JSONFile.backups = FileManager.default.temporaryDirectory.appendingPathComponent("agentmon-backups") }()
+    private static let ownBackups: Void = {
+        JSONFile.backups = FileManager.default.temporaryDirectory.appendingPathComponent("agentmon-backups")
+    }()
     init() { Self.ownBackups }
 
     @Test func aSettingsEditKeepsEverythingElseAndItsOrder() throws {
@@ -43,7 +45,15 @@ private final class Home {
     }
 
     @Test func credentialsAreNeverShown() {
-        let s = MCPServer(name: "x", ["command": "npx", "args": ["srv", "--api-key", "hunter2", "--token=abc", "GITHUB_TOKEN=ghp", "sk_0123456789abcdef0123456789abcdef", "https://u:p@h.co/mcp?key=zzz"], "env": ["MY_SECRET": "swordfish"]])
+        let s = MCPServer(
+            name: "x",
+            [
+                "command": "npx",
+                "args": [
+                    "srv", "--api-key", "hunter2", "--token=abc", "GITHUB_TOKEN=ghp", "sk_0123456789abcdef0123456789abcdef",
+                    "https://u:p@h.co/mcp?key=zzz",
+                ], "env": ["MY_SECRET": "swordfish"],
+            ])
         for secret in ["hunter2", "abc", "ghp", "sk_", "u:p", "zzz", "swordfish"] { #expect(!s.summary.contains(secret), "\(secret)") }
         #expect(s.summary.contains("MY_SECRET") && s.summary.contains("srv"))
         let remote = MCPServer(name: "y", ["url": "https://h.co/mcp", "headers": ["Authorization": "Bearer q1w2"]])
@@ -54,7 +64,10 @@ private final class Home {
         #expect(try Marketplace.address("owner/repo") == "https://github.com/owner/repo.git")
         #expect(try Marketplace.address(" https://github.com/owner/repo/ ") == "https://github.com/owner/repo.git")
         #expect(try Marketplace.address("git@host.co:a/b.git") == "git@host.co:a/b.git")
-        for bad in ["", "repo", "--upload-pack=x/y", "ext::sh -c x/y", "http://github.com/a/b", "file:///etc/passwd", "https://u:p@github.com/a/b", "https://github.com/a/b/tree/main"] {
+        for bad in [
+            "", "repo", "--upload-pack=x/y", "ext::sh -c x/y", "http://github.com/a/b", "file:///etc/passwd", "https://u:p@github.com/a/b",
+            "https://github.com/a/b/tree/main",
+        ] {
             #expect(throws: ToolError.self, "\(bad)") { try Marketplace.address(bad) }
         }
     }
@@ -64,17 +77,27 @@ private final class Home {
         #expect(CatalogPlugin(["name": "a", "source": "./plugins/a"], marketplace: m)?.folder == "plugins/a")
         #expect(CatalogPlugin(["name": "a", "source": "./"], marketplace: m)?.folder == "")
         #expect(CatalogPlugin(["name": "a", "source": "../../etc"], marketplace: m)?.repo == "")
-        #expect(CatalogPlugin(["name": "a", "source": ["source": "url", "url": "https://github.com/x/y", "ref": "--upload-pack=x"]], marketplace: m)?.repo == "")
+        #expect(
+            CatalogPlugin(
+                ["name": "a", "source": ["source": "url", "url": "https://github.com/x/y", "ref": "--upload-pack=x"]], marketplace: m)?.repo
+                == "")
         #expect(CatalogPlugin(["name": "--trust", "source": "./"], marketplace: m) == nil)
         #expect(CatalogPlugin(["name": "../x", "source": "./"], marketplace: m) == nil)
-        let sub = CatalogPlugin(["name": "a", "source": ["source": "git-subdir", "url": "https://github.com/x/y.git", "path": "p", "ref": "v1", "sha": "abc"]], marketplace: m)
+        let sub = CatalogPlugin(
+            [
+                "name": "a",
+                "source": ["source": "git-subdir", "url": "https://github.com/x/y.git", "path": "p", "ref": "v1", "sha": "abc"],
+            ], marketplace: m)
         #expect(sub?.ref == "abc" && sub?.folder == "p" && sub?.repo == "https://github.com/x/y.git")
         // Made by running a command: listed, but there is nothing to fetch.
         #expect(CatalogPlugin(["name": "a", "source": ["source": "command", "command": "x"]], marketplace: m)?.repo == "")
     }
 
     @Test func aPluginsContentsComeFromItsFiles() {
-        let files = ["skills/one/SKILL.md", ".agents/skills/one/SKILL.md", "agents/helper.md", "commands/go.md", "agents/README.md", "hooks/hooks.json", ".mcp.json", "extensions/skills/t/SKILL.md"]
+        let files = [
+            "skills/one/SKILL.md", ".agents/skills/one/SKILL.md", "agents/helper.md", "commands/go.md", "agents/README.md",
+            "hooks/hooks.json", ".mcp.json", "extensions/skills/t/SKILL.md",
+        ]
         let c = PluginContents(files: files) { f in
             Data((f == ".mcp.json" ? #"{"srv": {"command": "x"}}"# : #"{"modules": ["./r.tsx"], "hooks": {}}"#).utf8)
         }
@@ -86,9 +109,11 @@ private final class Home {
         let h = try Home()
         try h.write("/.agents/skills/demo/SKILL.md", "---\nname: demo\ndescription: >\n  Does one\n  thing\n---\n")
         try FileManager.default.createDirectory(atPath: h.path + "/.cursor/skills", withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(atPath: h.path + "/.cursor/skills/demo", withDestinationPath: "../../.agents/skills/demo")
+        try FileManager.default.createSymbolicLink(
+            atPath: h.path + "/.cursor/skills/demo", withDestinationPath: "../../.agents/skills/demo")
         try h.write("/.cursor/mcp.json", #"{"mcpServers": {"srv": {"command": "run", "args": ["a"], "env": {"K": "v"}}}}"#)
-        let tools = AgentTools(home: h.path), all = ExtensionInventory(home: h.path).load(.grokDesktop)
+        let tools = AgentTools(home: h.path)
+        let all = ExtensionInventory(home: h.path).load(.grokDesktop)
         let skill = try #require(all.first { $0.kind == .skill && $0.origin == "Yours" })
         #expect(skill.detail == "Does one thing")
         try tools.copy(skill, to: .claudeCode)
@@ -96,7 +121,10 @@ private final class Home {
         #expect(throws: ToolError.self) { try tools.copy(skill, to: .claudeCode) }
         try tools.copy(try #require(all.first { $0.kind == .mcp }), to: .claudeDesktop)
         #expect(h.read("/Library/Application Support/Claude/claude_desktop_config.json").contains(#""K": "v""#))
-        #expect(AgentTools.addArguments(try tools.server(all.first { $0.kind == .mcp }!), to: .grokCLI) == ["mcp", "add", "-e", "K=v", "srv", "--", "run", "a"])
+        #expect(
+            AgentTools.addArguments(try tools.server(all.first { $0.kind == .mcp }!), to: .grokCLI) == [
+                "mcp", "add", "-e", "K=v", "srv", "--", "run", "a",
+            ])
     }
 
     @Test func aTypedServerIsReadLikeACommandLine() throws {
@@ -112,7 +140,9 @@ private final class Home {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["AGENTMON_LIVE"] != nil), arguments: Marketplaces.installable)
     func aPluginInstallsTurnsOffAndIsRemoved(_ c: AgentClient) throws {
         let h = try Home()
-        let markets = Marketplaces(home: h.path, cache: URL(fileURLWithPath: h.path + "/cache")), tools = AgentTools(home: h.path), inventory = ExtensionInventory(home: h.path)
+        let markets = Marketplaces(home: h.path, cache: URL(fileURLWithPath: h.path + "/cache"))
+        let tools = AgentTools(home: h.path)
+        let inventory = ExtensionInventory(home: h.path)
         let m = Marketplace(url: try Marketplace.address("GoogleChrome/modern-web-guidance"), name: "googlechrome")
         let p = try #require(try markets.catalog(m).plugins.first)
         #expect(try markets.contents(p).skills.contains("modern-web-guidance"))

@@ -15,7 +15,8 @@ struct MarkdownView: View {
 
     @ViewBuilder private func view(_ b: Markdown.Block) -> some View {
         switch b {
-        case .heading(let n, let t): Text(Self.inline(t)).font(n == 1 ? .title3.weight(.semibold) : n == 2 ? .headline : .body.weight(.semibold)).padding(.top, 4)
+        case .heading(let n, let t):
+            Text(Self.inline(t)).font(n == 1 ? .title3.weight(.semibold) : n == 2 ? .headline : .body.weight(.semibold)).padding(.top, 4)
         case .paragraph(let t): Text(Self.inline(t)).fixedSize(horizontal: false, vertical: true)
         case .item(let depth, let marker, let t):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -33,7 +34,9 @@ struct MarkdownView: View {
                     GridRow { ForEach(header.indices, id: \.self) { Text(Self.inline(header[$0])).fontWeight(.semibold) } }
                     Divider()
                     ForEach(rows.indices, id: \.self) { r in
-                        GridRow { ForEach(header.indices, id: \.self) { Text(Self.inline(rows[r][$0])).frame(maxWidth: 380, alignment: .leading) } }
+                        GridRow {
+                            ForEach(header.indices, id: \.self) { Text(Self.inline(rows[r][$0])).frame(maxWidth: 380, alignment: .leading) }
+                        }
                     }
                 }
                 .padding(.bottom, 6)
@@ -43,9 +46,13 @@ struct MarkdownView: View {
     }
 
     static func inline(_ t: String) -> AttributedString {
-        var a = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
+        var a =
+            (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
         for r in a.runs {
-            if r.inlinePresentationIntent?.contains(.code) == true { a[r.range].font = .callout.monospaced(); a[r.range].backgroundColor = .secondary.opacity(0.15) }
+            if r.inlinePresentationIntent?.contains(.code) == true {
+                a[r.range].font = .callout.monospaced()
+                a[r.range].backgroundColor = .secondary.opacity(0.15)
+            }
             // Only web links open; an agent's text could point at a local file or another app.
             if let u = r.link, !["https", "http"].contains(u.scheme?.lowercased() ?? "") { a[r.range].link = nil }
         }

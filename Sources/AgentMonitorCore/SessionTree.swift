@@ -16,20 +16,23 @@ public enum SessionTree {
         /// The parent, unless following parents from here never ends.
         func parent(_ s: SessionRow) -> String? {
             guard let first = s.parent, known[first] != nil else { return nil }
-            var seen: Set<String> = [s.id], next: String? = first
+            var seen: Set<String> = [s.id]
+            var next: String? = first
             while let n = next, let p = known[n] {
                 guard seen.insert(n).inserted else { return nil }
                 next = p.parent
             }
             return first
         }
-        var children: [String: [SessionRow]] = [:], parents: [String: String] = [:]
+        var children: [String: [SessionRow]] = [:]
+        var parents: [String: String] = [:]
         for s in sessions {
             guard let p = parent(s) else { continue }
             parents[s.id] = p
             children[p, default: []].append(s)
         }
-        var out: [Item] = [], placed: Set<String> = []
+        var out: [Item] = []
+        var placed: Set<String> = []
         func add(_ s: SessionRow, _ depth: Int) {
             let below = children[s.id] ?? []
             out.append(Item(session: s, depth: depth, children: below.count))

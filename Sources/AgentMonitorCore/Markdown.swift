@@ -14,19 +14,23 @@ public enum Markdown {
     }
 
     public static func blocks(_ text: String) -> [Block] {
-        var out: [Block] = [], para: [String] = []
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var out: [Block] = []
+        var para: [String] = []
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map(
+            String.init)
         func flush() {
             if !para.isEmpty { out.append(.paragraph(para.joined(separator: "\n"))) }
             para = []
         }
         var i = 0
         while i < lines.count {
-            let line = lines[i], t = line.trimmingCharacters(in: .whitespaces)
+            let line = lines[i]
+            let t = line.trimmingCharacters(in: .whitespaces)
             i += 1
             if t.hasPrefix("```") || t.hasPrefix("~~~") {
                 flush()
-                let mark = t.prefix { $0 == t.first }, indent = line.prefix { $0 == " " }.count
+                let mark = t.prefix { $0 == t.first }
+                let indent = line.prefix { $0 == " " }.count
                 var code: [String] = []
                 while i < lines.count {
                     let c = lines[i].trimmingCharacters(in: .whitespaces)
@@ -41,7 +45,9 @@ public enum Markdown {
             } else if let n = Optional(t.prefix { $0 == "#" }.count), (1...6).contains(n), t.dropFirst(n).first == " " {
                 flush()
                 out.append(.heading(n, t.dropFirst(n).trimmingCharacters(in: .whitespaces)))
-            } else if t.count >= 3, ["-", "*", "_"].contains(t.first), Set(t.filter { $0 != " " }).count == 1, t.filter({ $0 != " " }).count >= 3 {
+            } else if t.count >= 3, ["-", "*", "_"].contains(t.first), Set(t.filter { $0 != " " }).count == 1,
+                t.filter({ $0 != " " }).count >= 3
+            {
                 flush()
                 out.append(.rule)
             } else if t.hasPrefix(">") {
@@ -67,7 +73,9 @@ public enum Markdown {
                 flush()
                 let spaces = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
                 out.append(.item(depth: min(spaces / 2, 6), marker: marker, text: rest))
-            } else if para.isEmpty, line.first == " ", case .item(let d, let m, let text)? = out.last, i >= 2, !lines[i - 2].trimmingCharacters(in: .whitespaces).isEmpty {
+            } else if para.isEmpty, line.first == " ", case .item(let d, let m, let text)? = out.last, i >= 2,
+                !lines[i - 2].trimmingCharacters(in: .whitespaces).isEmpty
+            {
                 // An indented line right under an item carries it on.
                 out[out.count - 1] = .item(depth: d, marker: m, text: text + "\n" + t)
             } else {
@@ -79,9 +87,12 @@ public enum Markdown {
     }
 
     private static func item(_ t: String) -> (String, String)? {
-        if let f = t.first, "-*+".contains(f), t.dropFirst().first == " " { return ("•", t.dropFirst(2).trimmingCharacters(in: .whitespaces)) }
+        if let f = t.first, "-*+".contains(f), t.dropFirst().first == " " {
+            return ("•", t.dropFirst(2).trimmingCharacters(in: .whitespaces))
+        }
         let n = t.prefix { $0.isNumber }
-        guard !n.isEmpty, n.count < 5, let dot = t.dropFirst(n.count).first, dot == "." || dot == ")", t.dropFirst(n.count + 1).first == " " else { return nil }
+        guard !n.isEmpty, n.count < 5, let dot = t.dropFirst(n.count).first, dot == "." || dot == ")", t.dropFirst(n.count + 1).first == " "
+        else { return nil }
         return ("\(n).", t.dropFirst(n.count + 2).trimmingCharacters(in: .whitespaces))
     }
     private static func isDivider(_ s: String) -> Bool {
@@ -102,7 +113,8 @@ public enum CodeTokens {
     public enum Kind: Sendable { case plain, comment, string, number, keyword }
     public struct Run: Equatable, Sendable { public var kind: Kind, text: String }
 
-    private static let keywords: Set<String> = Set("""
+    private static let keywords: Set<String> = Set(
+        """
         func function fn def class struct enum interface protocol extension impl trait type let var const static final public private internal protected \
         import from export package use using namespace include return if else elif for while do switch case default break continue guard where in of is as \
         try catch throw throws finally except raise with async await yield new delete self this super nil null None true false True False and or not \
@@ -111,10 +123,15 @@ public enum CodeTokens {
 
     public static func runs(_ code: String, language: String) -> [Run] {
         guard !["", "text", "txt", "plain", "console", "output"].contains(language) else { return [Run(kind: .plain, text: code)] }
-        let hash = ["python", "py", "bash", "sh", "zsh", "shell", "ruby", "rb", "yaml", "yml", "toml", "perl", "r", "dockerfile", "make", "makefile"].contains(language)
-        let dashes = ["sql", "lua", "haskell"].contains(language), slashes = !hash && !dashes && !["json", "html", "xml", "css"].contains(language)
+        let hash = [
+            "python", "py", "bash", "sh", "zsh", "shell", "ruby", "rb", "yaml", "yml", "toml", "perl", "r", "dockerfile", "make",
+            "makefile",
+        ].contains(language)
+        let dashes = ["sql", "lua", "haskell"].contains(language)
+        let slashes = !hash && !dashes && !["json", "html", "xml", "css"].contains(language)
         let c = Array(code)
-        var out: [Run] = [], i = 0
+        var out: [Run] = []
+        var i = 0
         func add(_ k: Kind, _ to: Int) {
             let s = String(c[i..<to])
             if out.last?.kind == k { out[out.count - 1].text += s } else { out.append(Run(kind: k, text: s)) }
@@ -122,8 +139,11 @@ public enum CodeTokens {
         }
         func lineEnd(_ from: Int) -> Int { c[from...].firstIndex(of: "\n") ?? c.count }
         while i < c.count {
-            let ch = c[i], next = i + 1 < c.count ? c[i + 1] : " "
-            if (hash && ch == "#" && (i == 0 || c[i - 1].isWhitespace)) || (dashes && ch == "-" && next == "-") || (slashes && ch == "/" && next == "/") {
+            let ch = c[i]
+            let next = i + 1 < c.count ? c[i + 1] : " "
+            if (hash && ch == "#" && (i == 0 || c[i - 1].isWhitespace)) || (dashes && ch == "-" && next == "-")
+                || (slashes && ch == "/" && next == "/")
+            {
                 add(.comment, lineEnd(i))
             } else if ch == "/", next == "*", !hash {
                 var j = i + 2
@@ -143,7 +163,9 @@ public enum CodeTokens {
                 var j = i
                 while j < c.count, c[j].isHexDigit || c[j] == "." || c[j] == "x" || c[j] == "_" { j += 1 }
                 add(.number, j)
-            } else { add(.plain, i + 1) }
+            } else {
+                add(.plain, i + 1)
+            }
         }
         return out
     }

@@ -16,17 +16,7 @@ import SwiftUI
         let wanted = (ProcessInfo.processInfo.environment["AGENTMON_SIZE"] ?? "1500x1500").split(separator: "x").compactMap { Double($0) }
         let size = wanted.count == 2 ? NSSize(width: wanted[0], height: wanted[1]) : NSSize(width: 1500, height: 1500)
         NSApp.windows.first { $0.title == "Agent Monitor" }?.setFrame(NSRect(origin: .zero, size: size), display: true)
-        // AGENTMON_WEBHOOK=http://127.0.0.1:port/ adds a webhook to a stand-in server and sends it one of each alert.
-        if AppModel.isTestRun, let s = ProcessInfo.processInfo.environment["AGENTMON_WEBHOOK"], let u = try? Webhook.address(s) {
-            var good = Webhook(), bad = Webhook()
-            (good.name, good.service, good.kinds) = ("My service", .other, Set(AlertKind.allCases))
-            (bad.name, bad.service) = ("Team channel", .slack)
-            try? await model.webhooks.save(good, address: u)
-            try? await model.webhooks.save(bad, address: u.appendingPathComponent("gone"))
-            model.webhooks.send(AlertKind.allCases.map { AlertEngine.example($0, settings: model.alertSettings) }, store: model.store)
-            await sheet(dir, "Webhook-new", WebhookSheet(original: Webhook(), isNew: true).environment(model))
-            await sheet(dir, "Webhook-edit", WebhookSheet(original: good, isNew: false).environment(model))
-        }
+        await webhooks(dir, model)
         await charts(dir)
         if ProcessInfo.processInfo.environment["AGENTMON_ONLY"] == "charts" { return NSApp.terminate(nil) }
         if !model.isEmpty { await model.showExampleBudgets() }
@@ -34,40 +24,14 @@ import SwiftUI
             nav.page = page
             await save(dir, page.rawValue)
         }
-        for c in x.clients {
-            x.selection = .agent(c)
-            await save(dir, "Extensions-\(c.name)")
-        }
-        // AGENTMON_MARKET=owner/repo also looks inside a marketplace.
-        if let m = ProcessInfo.processInfo.environment["AGENTMON_MARKET"] {
-            do { try await x.addMarketplace(m) } catch { print(error.localizedDescription) }
-            await save(dir, "Extensions-marketplace")
-            if case .marketplace(let id) = x.selection, let market = x.marketplaces.first(where: { $0.id == id }), let p = x.catalogs[id]?.plugins.first {
-                await sheet(dir, "Sheet-install", InstallSheet(plugin: p, market: market).environment(x))
-                // Only in a throwaway home folder: goes through a whole install and removal.
-                if ProcessInfo.processInfo.environment["AGENTMON_HOME"] != nil {
-                    var log: [String] = []
-                    log.append("install \(await x.install(p, from: market, to: Marketplaces.installable)): \(x.notice?.text ?? "")")
-                    log.append("installed in \(Marketplaces.installable.filter { x.isInstalled(p, from: x.marketplaces.first { $0.id == id }!, in: $0) }.map(\.name))")
-                    await save(dir, "Extensions-installed")
-                    for c in [AgentClient.claudeCode, .grokCLI, .antigravity] {
-                        guard let e = x.items[c]?.first(where: { $0.name == p.name }) else { continue }
-                        await x.setEnabled(e, false)
-                        log.append("\(c.name) on: \(String(describing: x.items[c]?.first { $0.id == e.id }?.enabled)) \(x.notice?.text ?? "")")
-                        await x.remove(e)
-                        log.append("\(c.name) left: \(x.items[c]?.filter { $0.name == p.name }.count ?? -1) \(x.notice?.text ?? "")")
-                    }
-                    try? log.joined(separator: "\n").write(toFile: "\(dir)/flow.txt", atomically: true, encoding: .utf8)
-                }
-            }
-            await sheet(dir, "Sheet-server", AddServerSheet(first: .grokCLI).environment(x))
-            if let e = x.items[.claudeCode]?.first(where: { $0.actions.contains(.configure) }) { await sheet(dir, "Sheet-configure", ConfigureSheet(item: e).environment(x)) }
-        }
+        await extensions(dir, x)
         nav.page = .dashboard
         nav.paletteShown = true
         await save(dir, "Palette")
         nav.paletteShown = false
-        await sheet(dir, "Palette-search", CommandPalette(query: "se").environment(model).environment(nav).environment(x).frame(width: 760, height: 620))
+        await sheet(
+            dir, "Palette-search",
+            CommandPalette(query: "se").environment(model).environment(nav).environment(x).frame(width: 760, height: 620))
         await sheet(dir, "Settings", GeneralPage().environment(model).environment(QuickPanel()).frame(width: 560))
         await pressKeys(dir, nav)
         nav.page = .sessions
@@ -79,10 +43,84 @@ import SwiftUI
         await save(dir, "Hierarchy")
         UserDefaults.standard.set(false, forKey: "sessionsAsTree")
         await sheet(dir, "Launch", LaunchSheet().environment(model).environment(LiveRuns()))
+        await liveRun(dir)
+        await panels(dir, model, nav)
+        if let e = x.items[.claudeCode]?.first(where: { $0.kind == .memory && $0.name == "MEMORY.md" }) {
+            await sheet(dir, "Edit", TextFileSheet(item: e).environment(x))
+        }
+        await sheet(dir, "Preferences", PreferencesPanel().environment(x).padding(20).frame(width: 760))
+        await sheet(dir, "Memory", AgentExtensionsView(client: .claudeCode, kind: .memory).environment(x).frame(width: 900, height: 700))
+        await toolsAndSession(dir, nav)
+        await askOnDevice(dir, model)
+        NSApp.terminate(nil)
+    }
+
+    /// A webhook that works and one that does not.
+    private static func webhooks(_ dir: String, _ model: AppModel) async {
+        // AGENTMON_WEBHOOK=http://127.0.0.1:port/ adds a webhook to a stand-in server and sends it one of each alert.
+        if AppModel.isTestRun, let s = ProcessInfo.processInfo.environment["AGENTMON_WEBHOOK"], let u = try? Webhook.address(s) {
+            var good = Webhook()
+            var bad = Webhook()
+            (good.name, good.service, good.kinds) = ("My service", .other, Set(AlertKind.allCases))
+            (bad.name, bad.service) = ("Team channel", .slack)
+            try? await model.webhooks.save(good, address: u)
+            try? await model.webhooks.save(bad, address: u.appendingPathComponent("gone"))
+            model.webhooks.send(AlertKind.allCases.map { AlertEngine.example($0, settings: model.alertSettings) }, store: model.store)
+            await sheet(dir, "Webhook-new", WebhookSheet(original: Webhook(), isNew: true).environment(model))
+            await sheet(dir, "Webhook-edit", WebhookSheet(original: good, isNew: false).environment(model))
+        }
+    }
+
+    /// Every agent's extensions, and a marketplace.
+    private static func extensions(_ dir: String, _ x: ExtensionsModel) async {
+        for c in x.clients {
+            x.selection = .agent(c)
+            await save(dir, "Extensions-\(c.name)")
+        }
+        // AGENTMON_MARKET=owner/repo also looks inside a marketplace.
+        if let m = ProcessInfo.processInfo.environment["AGENTMON_MARKET"] {
+            do { try await x.addMarketplace(m) } catch { print(error.localizedDescription) }
+            await save(dir, "Extensions-marketplace")
+            if case .marketplace(let id) = x.selection, let market = x.marketplaces.first(where: { $0.id == id }),
+                let p = x.catalogs[id]?.plugins.first
+            {
+                await sheet(dir, "Sheet-install", InstallSheet(plugin: p, market: market).environment(x))
+                // Only in a throwaway home folder: goes through a whole install and removal.
+                if ProcessInfo.processInfo.environment["AGENTMON_HOME"] != nil {
+                    var log: [String] = []
+                    log.append("install \(await x.install(p, from: market, to: Marketplaces.installable)): \(x.notice?.text ?? "")")
+                    log.append(
+                        "installed in \(Marketplaces.installable.filter { x.isInstalled(p, from: x.marketplaces.first { $0.id == id }!, in: $0) }.map(\.name))"
+                    )
+                    await save(dir, "Extensions-installed")
+                    for c in [AgentClient.claudeCode, .grokCLI, .antigravity] {
+                        guard let e = x.items[c]?.first(where: { $0.name == p.name }) else { continue }
+                        await x.setEnabled(e, false)
+                        log.append(
+                            "\(c.name) on: \(String(describing: x.items[c]?.first { $0.id == e.id }?.enabled)) \(x.notice?.text ?? "")")
+                        await x.remove(e)
+                        log.append("\(c.name) left: \(x.items[c]?.filter { $0.name == p.name }.count ?? -1) \(x.notice?.text ?? "")")
+                    }
+                    try? log.joined(separator: "\n").write(toFile: "\(dir)/flow.txt", atomically: true, encoding: .utf8)
+                }
+            }
+            await sheet(dir, "Sheet-server", AddServerSheet(first: .grokCLI).environment(x))
+            if let e = x.items[.claudeCode]?.first(where: { $0.actions.contains(.configure) }) {
+                await sheet(dir, "Sheet-configure", ConfigureSheet(item: e).environment(x))
+            }
+        }
+    }
+
+    /// A short real conversation.
+    private static func liveRun(_ dir: String) async {
         // AGENTMON_RUN=<folder> holds a short real conversation there, and says no to what it asks.
         if AppModel.isTestRun, let folder = ProcessInfo.processInfo.environment["AGENTMON_RUN"] {
             let runs = LiveRuns()
-            var l = AgentLaunch(client: .claudeCode, folder: folder, prompt: "Use the Write tool to create a.txt containing hi. If you may not, reply with one short sentence and a bullet list of two fruits.")
+            var l = AgentLaunch(
+                client: .claudeCode, folder: folder,
+                prompt:
+                    "Use the Write tool to create a.txt containing hi. If you may not, reply with one short sentence and a bullet list of two fruits."
+            )
             (l.model, l.mode) = ("haiku", "manual")
             if let r = try? runs.start(l) {
                 for _ in 0..<120 where r.questions.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
@@ -93,6 +131,10 @@ import SwiftUI
                 runs.stopAll()
             }
         }
+    }
+
+    /// Settings, the menu bar panel, widgets and other small views.
+    private static func panels(_ dir: String, _ model: AppModel, _ nav: Navigation) async {
         await sheet(dir, "Prices", PricesPage().environment(model).frame(width: 560))
         await sheet(dir, "Connect", ConnectPage().environment(model).frame(width: 560))
         await sheet(dir, "Self-check", SelfCheckPage().environment(model).frame(width: 560))
@@ -101,17 +143,32 @@ import SwiftUI
         await sheet(dir, "Menu-needs-you", MenuPanel().environment(model).environment(nav))
         await sheet(dir, "Quick-panel", QuickPanelView {}.environment(model).environment(nav))
         await sheet(dir, "Computers", MachinesPage().environment(model).frame(width: 560))
-        await sheet(dir, "Widget", HStack(spacing: 24) {
-            GlanceView(model.currentGlance, rows: 0).padding(16).frame(width: 170, height: 170).card(padding: 0, radius: 22)
-            GlanceView(model.currentGlance, rows: 3).padding(16).frame(width: 364, height: 170).card(padding: 0, radius: 22)
-            GlanceView(nil, rows: 0).padding(16).frame(width: 170, height: 170).card(padding: 0, radius: 22)
-        }.padding(24))
+        await sheet(
+            dir, "Widget",
+            HStack(spacing: 24) {
+                GlanceView(model.currentGlance, rows: 0).padding(16).frame(width: 170, height: 170).card(padding: 0, radius: 22)
+                GlanceView(model.currentGlance, rows: 3).padding(16).frame(width: 364, height: 170).card(padding: 0, radius: 22)
+                GlanceView(nil, rows: 0).padding(16).frame(width: 170, height: 170).card(padding: 0, radius: 22)
+            }.padding(24))
         await sheet(dir, "Deliveries", DeliveriesSheet().environment(model))
-        await sheet(dir, "Lions", HStack(spacing: 20) { ForEach(Array([Mood.asleep, .watching, .busy, .wantsYou, .worried, .proud].enumerated()), id: \.offset) { LionView(mood: $1, gaze: Gaze(), still: true).frame(width: 128, height: 120) } }.padding(20))
-        await sheet(dir, "Markdown", ScrollView { MarkdownView((try? String(contentsOfFile: ProcessInfo.processInfo.environment["AGENTMON_MARKDOWN"] ?? "", encoding: .utf8)) ?? "").padding(20) }.frame(width: 700, height: 760))
-        if let e = x.items[.claudeCode]?.first(where: { $0.kind == .memory && $0.name == "MEMORY.md" }) { await sheet(dir, "Edit", TextFileSheet(item: e).environment(x)) }
-        await sheet(dir, "Preferences", PreferencesPanel().environment(x).padding(20).frame(width: 760))
-        await sheet(dir, "Memory", AgentExtensionsView(client: .claudeCode, kind: .memory).environment(x).frame(width: 900, height: 700))
+        await sheet(
+            dir, "Lions",
+            HStack(spacing: 20) {
+                ForEach(Array([Mood.asleep, .watching, .busy, .wantsYou, .worried, .proud].enumerated()), id: \.offset) {
+                    LionView(mood: $1, gaze: Gaze(), still: true).frame(width: 128, height: 120)
+                }
+            }.padding(20))
+        await sheet(
+            dir, "Markdown",
+            ScrollView {
+                MarkdownView(
+                    (try? String(contentsOfFile: ProcessInfo.processInfo.environment["AGENTMON_MARKDOWN"] ?? "", encoding: .utf8)) ?? ""
+                ).padding(20)
+            }.frame(width: 700, height: 760))
+    }
+
+    /// The lower part of the Tools page, and every section of a session.
+    private static func toolsAndSession(_ dir: String, _ nav: Navigation) async {
         UserDefaults.standard.set("order", forKey: "toolsBelow")
         nav.page = .tools
         await save(dir, "Tools-order")
@@ -124,6 +181,10 @@ import SwiftUI
             UserDefaults.standard.set(tab.rawValue, forKey: "sessionTab")
             await save(dir, "Session-\(tab.rawValue)")
         }
+    }
+
+    /// One answer of the on-device model.
+    private static func askOnDevice(_ dir: String, _ model: AppModel) async {
         var report = "available: \(OnDevice.unavailable ?? "yes")\n"
         let brief = Brief.overall(
             sessions: model.sessions, today: model.today, billing: model.todayBilling, tools: [], failures: [], models: [],
@@ -138,7 +199,6 @@ import SwiftUI
         } catch { answer = OnDevice.explain(error) }
         report += "\(brief)\n\nanswer in \(Date().timeIntervalSince(start)) s: \(answer)\n"
         try? report.write(toFile: "\(dir)/ask.txt", atomically: true, encoding: .utf8)
-        NSApp.terminate(nil)
     }
 
     /// The dashboard in every range, then with a pretend pointer over each row of charts.
@@ -150,19 +210,26 @@ import SwiftUI
         }
         guard let w = NSApp.windows.first(where: { $0.title == "Agent Monitor" }), let root = w.contentView?.superview else { return }
         // AGENTMON_POINTER=600,400;900,300 gives the places, counted from the top left of the window.
-        let places = (ProcessInfo.processInfo.environment["AGENTMON_POINTER"] ?? "").split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
+        let places = (ProcessInfo.processInfo.environment["AGENTMON_POINTER"] ?? "").split(separator: ";").map {
+            $0.split(separator: ",").compactMap { Double($0) }
+        }
         let frame = w.frame
         for (i, p) in places.enumerated() where p.count == 2 {
             w.setFrame(frame, display: true)
             let at = NSPoint(x: p[0], y: root.bounds.height - p[1])
-            guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: w.windowNumber, context: nil, eventNumber: i, clickCount: 0, pressure: 0) else { continue }
+            guard
+                let e = NSEvent.mouseEvent(
+                    with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: w.windowNumber, context: nil, eventNumber: i, clickCount: 0, pressure: 0)
+            else { continue }
             w.acceptsMouseMovedEvents = true
             w.sendEvent(e)
             func areas(_ v: NSView) -> [NSTrackingArea] { v.trackingAreas + v.subviews.flatMap(areas) }
             var asked = Set<ObjectIdentifier>()
             for a in areas(root) {
-                guard let o = a.owner as? NSObject, asked.insert(ObjectIdentifier(o)).inserted, o.responds(to: #selector(NSResponder.mouseMoved(with:))) else { continue }
+                guard let o = a.owner as? NSObject, asked.insert(ObjectIdentifier(o)).inserted,
+                    o.responds(to: #selector(NSResponder.mouseMoved(with:)))
+                else { continue }
                 o.perform(#selector(NSResponder.mouseMoved(with:)), with: e)
             }
             await save(dir, "Pointer-\(i)")
@@ -173,9 +240,11 @@ import SwiftUI
     private static func pressKeys(_ dir: String, _ nav: Navigation) async {
         guard let w = NSApp.windows.first(where: { $0.title == "Agent Monitor" }) else { return }
         func press(_ s: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = []) async {
-            guard let e = NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)
+            guard
+                let e = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false,
+                    keyCode: code)
             else { return }
             if flags.contains(.command) { _ = w.performKeyEquivalent(with: e) } else { w.sendEvent(e) }
             try? await Task.sleep(for: .milliseconds(250))
@@ -185,7 +254,10 @@ import SwiftUI
         nav.page = .dashboard
         await press("k", code: 40, .command)
         log.append("command-K opens it: \(nav.paletteShown)")
-        if !nav.paletteShown { nav.paletteShown = true; try? await Task.sleep(for: .seconds(1)) }
+        if !nav.paletteShown {
+            nav.paletteShown = true
+            try? await Task.sleep(for: .seconds(1))
+        }
         for c in "usage" { await press(String(c)) }
         await press("\r", code: 36)
         log.append("typing usage and Return: \(nav.page.rawValue), open \(nav.paletteShown)")
@@ -226,7 +298,11 @@ import SwiftUI
         if name == Page.dashboard.rawValue {
             var found: [String] = []
             func walk(_ v: NSView) {
-                if let s = v as? NSScrollView, let d = s.documentView { found.append("content \(Int(d.frame.height)), visible \(Int(s.contentSize.height - s.contentInsets.top - s.contentInsets.bottom))") }
+                if let s = v as? NSScrollView, let d = s.documentView {
+                    found.append(
+                        "content \(Int(d.frame.height)), visible \(Int(s.contentSize.height - s.contentInsets.top - s.contentInsets.bottom))"
+                    )
+                }
                 v.subviews.forEach(walk)
             }
             walk(view)
