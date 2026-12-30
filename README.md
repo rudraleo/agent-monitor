@@ -274,6 +274,9 @@ it keeps neighbouring colours apart for colour-blind readers. Each model keeps i
 
 The icon is drawn in `Resources/icon.svg`. After changing it, run `Scripts/make-icon.sh`.
 
+The About window, Settings and `agentmon check` say which commit a copy was built from. One that was not built from its version's
+tag is marked as a development build, and a `+` after the commit means that files were changed since.
+
 ## Releasing
 
 1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and commit.

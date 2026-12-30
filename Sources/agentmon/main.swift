@@ -95,8 +95,7 @@ if command == "check" {
         let c = try SelfCheck.run(
             try Store(reading: dbPath ?? Store.defaultURL), home: ProcessInfo.processInfo.environment["AGENTMON_HOME"])
         // The tool sits beside the app's own program.
-        print(
-            c.report(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown version"), terminator: "")
+        print(c.report(appVersion: BuildInfo.current.label), terminator: "")
         exit(0)
     } catch { fail(error) }
 }

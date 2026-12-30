@@ -44,6 +44,9 @@ struct AgentMonitorApp: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Agent Monitor", action: AboutWindow.show)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Start an Agent…") { nav.launchShown = true }.keyboardShortcut("n")
             }
@@ -169,7 +172,7 @@ private struct FormatNoticeView: View {
             }
             Spacer()
             Button("Hide") { model.hide(notice) }.buttonStyle(.borderless)
-            Button("Report…") { openURL(notice.report(appVersion: AppModel.version)) }
+            Button("Report…") { openURL(notice.report(appVersion: BuildInfo.current.label)) }
                 .help("Opens a new issue on GitHub with the agent, the versions and what is missing. Nothing is sent until you submit it.")
             Button("See Updates") { openURL(URL(string: "https://github.com/rudraleo/agent-monitor/releases")!) }
         }
@@ -252,5 +255,21 @@ struct RootView: View {
         .overlay { if nav.paletteShown { CommandPalette() } }
         .sheet(isPresented: $nav.launchShown) { LaunchSheet() }
         .sheet(isPresented: $nav.askShown) { AskView() }
+    }
+}
+
+/// The usual window, with which code this copy was made from below the version.
+@MainActor enum AboutWindow {
+    static func show() {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let details = NSAttributedString(
+            string: BuildInfo.current.details.joined(separator: "\n"),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: style,
+            ])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: details])
+        NSApp.activate()
     }
 }

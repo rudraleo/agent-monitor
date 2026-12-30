@@ -19,9 +19,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/AgentMonitor" "$BIN/agentmon" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-# Settings > Updates uses these to see when the source is newer than the app.
+# Settings > Updates uses this and the time of the build to see when the source is newer than the app.
 plutil -insert AMSourceFolder -string "$PWD" "$APP/Contents/Info.plist"
-plutil -insert AMBuilt -integer "$STARTED" "$APP/Contents/Info.plist"
+Scripts/stamp.sh "$APP" "$STARTED"
 Scripts/extras.sh "$APP" "$BIN" -
 codesign --force --sign - "$APP/Contents/MacOS/agentmon"
 codesign --force --sign - "$APP"

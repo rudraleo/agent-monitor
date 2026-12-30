@@ -141,9 +141,11 @@ private struct UpdateSection: View {
     var body: some View {
         Section("Updates") {
             LabeledContent("Version") {
-                Text(
-                    (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")
-                        + (source.map { ", built \($0.built.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(BuildInfo.current.version)
+                    ForEach(BuildInfo.current.details, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                }
+                .textSelection(.enabled)
             }
             LabeledContent {
                 if looking { ProgressView().controlSize(.small) }

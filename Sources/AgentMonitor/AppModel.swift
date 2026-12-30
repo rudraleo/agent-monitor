@@ -66,7 +66,7 @@ import WidgetKit
         hiddenNotices = Array((hiddenNotices + [n.id]).suffix(50))
         if !Self.isTestRun { UserDefaults.standard.set(hiddenNotices, forKey: "hiddenFormatNotices") }
     }
-    nonisolated static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
+    nonisolated static let version = BuildInfo.current.version
     /// When this version first ran. What an earlier one couldn't read says nothing about this one.
     private static let firstRun: Date = {
         guard !isTestRun else { return .distantPast }
