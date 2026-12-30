@@ -4,7 +4,13 @@ import SwiftUI
 /// Claude Code conversations running inside the app.
 @MainActor @Observable final class LiveRuns {
     @MainActor @Observable final class Run: Identifiable {
-        enum Entry { case you(String), agent(String), tool(String, String), problem(String), note(String) }
+        enum Entry {
+            case you(String)
+            case agent(String)
+            case tool(String, String)
+            case problem(String)
+            case note(String)
+        }
         let id = UUID()
         let folder: String
         fileprivate(set) var entries: [(id: Int, entry: Entry)] = []
@@ -36,8 +42,11 @@ import SwiftUI
             switch e {
             case .started(let s): session = "claudeCode:\(s)"
             case .text(let t):
-                if case .agent(let sofar)? = entries.last?.entry { entries[entries.count - 1].entry = .agent(sofar + t) }
-                else if !t.allSatisfy(\.isNewline) { add(.agent(t)) }
+                if case .agent(let sofar)? = entries.last?.entry {
+                    entries[entries.count - 1].entry = .agent(sofar + t)
+                } else if !t.allSatisfy(\.isNewline) {
+                    add(.agent(t))
+                }
             case .thinking: break
             case .tool(let name, let title): add(.tool(name, title))
             case .toolFailed(let why): add(.problem(why))
@@ -77,7 +86,7 @@ import SwiftUI
         r.stop()
         all.removeAll { $0.id == r.id }
     }
-    func stopAll() { all.forEach { $0.stop() } }
+    func stopAll() { for r in all { r.stop() } }
 }
 
 struct RunWindow: View {
@@ -88,7 +97,9 @@ struct RunWindow: View {
             RunView(run: r).navigationTitle((r.folder as NSString).lastPathComponent)
                 .onDisappear { runs.close(r) }
         } else {
-            ContentUnavailableView("This conversation is closed", systemImage: "terminal", description: Text("Resume it from Sessions, or start a new one with ⌘N."))
+            ContentUnavailableView(
+                "This conversation is closed", systemImage: "terminal",
+                description: Text("Resume it from Sessions, or start a new one with ⌘N."))
         }
     }
 }
@@ -103,15 +114,22 @@ struct RunView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if run.entries.isEmpty { Text("Type a message to start.").foregroundStyle(.secondary) }
                     ForEach(run.entries, id: \.id) { row($0.entry) }
-                    if run.isBusy, run.questions.isEmpty { HStack { ProgressView().controlSize(.small); Text("Working").foregroundStyle(.secondary) } }
+                    if run.isBusy, run.questions.isEmpty {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Working").foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .padding(20).frame(maxWidth: 860, alignment: .leading).frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
             if let q = run.questions.first { ask(q) }
             HStack(alignment: .bottom, spacing: 10) {
-                TextField("Message", text: $text, prompt: Text("Message Claude Code"), axis: .vertical).lineLimit(1...8).textFieldStyle(.roundedBorder)
-                    .onSubmit(send)
+                TextField("Message", text: $text, prompt: Text("Message Claude Code"), axis: .vertical).lineLimit(1...8).textFieldStyle(
+                    .roundedBorder
+                )
+                .onSubmit(send)
                 if run.isBusy { Button("Stop", systemImage: "stop.fill") { run.interrupt() }.help("Stop this reply") }
                 Button("Send", action: send).buttonStyle(.borderedProminent).disabled(blocked)
             }
@@ -135,12 +153,19 @@ struct RunView: View {
 
     @ViewBuilder private func row(_ e: LiveRuns.Run.Entry) -> some View {
         switch e {
-        case .you(let t): Text(t).textSelection(.enabled).padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Palette.blue.opacity(0.14)))
+        case .you(let t):
+            Text(t).textSelection(.enabled).padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Palette.blue.opacity(0.14)))
         case .agent(let t): MarkdownView(t)
         case .tool(let name, let title):
-            Label { Text(ToolName.short(name)).fontWeight(.semibold) + Text("  \(title)").foregroundStyle(.secondary) } icon: { Image(systemName: "wrench.and.screwdriver").foregroundStyle(Palette.aqua) }
-                .font(.callout).lineLimit(2)
-        case .problem(let t): Label(t, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Palette.critical).lineLimit(6).textSelection(.enabled)
+            Label {
+                Text("\(Text(ToolName.short(name)).fontWeight(.semibold))  \(Text(title).foregroundStyle(.secondary))")
+            } icon: {
+                Image(systemName: "wrench.and.screwdriver").foregroundStyle(Palette.aqua)
+            }
+            .font(.callout).lineLimit(2)
+        case .problem(let t):
+            Label(t, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Palette.critical).lineLimit(6).textSelection(
+                .enabled)
         case .note(let t): Text(t).font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -148,7 +173,9 @@ struct RunView: View {
     private func ask(_ q: LiveRun.Question) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Claude Code wants to use \(ToolName.short(q.tool))").font(.headline)
-            ScrollView { Text(q.detail).font(.callout.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 180)
+            ScrollView {
+                Text(q.detail).font(.callout.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 180)
             HStack {
                 if run.questions.count > 1 { Text("\(run.questions.count - 1) more waiting").font(.caption).foregroundStyle(.secondary) }
                 Spacer()

@@ -22,7 +22,10 @@ struct NeedsYouList: View {
                     }
                     HStack(spacing: 4) {
                         Text(s.project).lineLimit(1)
-                        if let q = model.questions[s.id] { Text("· waiting"); Text(q.since, style: .relative).monospacedDigit() }
+                        if let q = model.questions[s.id] {
+                            Text("· waiting")
+                            Text(q.since, style: .relative).monospacedDigit()
+                        }
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 }
@@ -52,9 +55,12 @@ struct HookNotice: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Know when Claude Code needs you").font(.callout.weight(.medium))
-                Text(problem ?? "This adds one hook to Claude Code's settings and keeps a backup. You can change this later in Settings > Connect.")
-                    .font(.caption).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.critical))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    problem
+                        ?? "This adds one hook to Claude Code's settings and keeps a backup. You can change this later in Settings > Connect."
+                )
+                .font(.caption).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.critical))
+                .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button("Not Now") { isHidden = true }.buttonStyle(.borderless).controlSize(.small)
@@ -72,7 +78,9 @@ struct HooksSection: View {
     var body: some View {
         Section {
             ForEach(HookSetup.clients.filter(model.agentsPresent.contains)) { c in
-                Toggle(isOn: Binding(get: { model.hooksOn.contains(c) }, set: { on in Task { problems[c] = await model.setHook(c, on: on) } })) {
+                Toggle(
+                    isOn: Binding(get: { model.hooksOn.contains(c) }, set: { on in Task { problems[c] = await model.setHook(c, on: on) } })
+                ) {
                     Text(c.name)
                     if let p = problems[c] { Text(p).foregroundStyle(Palette.critical) } else if let n = note(c) { Text(n) }
                 }
@@ -81,12 +89,20 @@ struct HooksSection: View {
             if model.agentsPresent.contains(.claudeCode) {
                 Toggle(isOn: Binding(get: { model.readsLimits }, set: { on in Task { limitsProblem = await model.setReadsLimits(on) } })) {
                     Text("Claude plan limits")
-                    if let p = limitsProblem { Text(p).foregroundStyle(Palette.critical) } else { Text("Reads them through Claude Code's status line. What yours shows stays the same.") }
+                    if let p = limitsProblem {
+                        Text(p).foregroundStyle(Palette.critical)
+                    } else {
+                        Text("Reads them through Claude Code's status line. What yours shows stays the same.")
+                    }
                 }
             }
-        } header: { Text("Know when agents need you") } footer: {
-            Text("Adds a hook to each agent's own settings, after making a backup. It tells this app when the agent waits for an answer. It can't answer for you. Sessions that are already open may need a restart.")
-                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        } header: {
+            Text("Know when agents need you")
+        } footer: {
+            Text(
+                "Adds a hook to each agent's own settings, after making a backup. It tells this app when the agent waits for an answer. It can't answer for you. Sessions that are already open may need a restart."
+            )
+            .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
         .task { await model.checkHooks() }
     }
@@ -125,9 +141,17 @@ struct HooksSection: View {
     /// The app a process runs in. Some agents run in a helper that has come loose from its app.
     static func app(of pid: Int32) -> NSRunningApplication? {
         func hasWindows(_ a: NSRunningApplication) -> Bool { a.activationPolicy == .regular && a != .current }
-        if let a = ProcessPlace.ancestors(pid).lazy.compactMap({ NSRunningApplication(processIdentifier: $0) }).first(where: hasWindows) { return a }
-        if let a = NSWorkspace.shared.runningApplications.first(where: { hasWindows($0) && ProcessPlace.isUnderHelper(pid, of: $0.executableURL?.lastPathComponent ?? "") }) { return a }
-        return ProcessPlace.startedBy(pid).flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first(where: hasWindows) }
+        if let a = ProcessPlace.ancestors(pid).lazy.compactMap({ NSRunningApplication(processIdentifier: $0) }).first(where: hasWindows) {
+            return a
+        }
+        if let a = NSWorkspace.shared.runningApplications.first(where: {
+            hasWindows($0) && ProcessPlace.isUnderHelper(pid, of: $0.executableURL?.lastPathComponent ?? "")
+        }) {
+            return a
+        }
+        return ProcessPlace.startedBy(pid).flatMap {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).first(where: hasWindows)
+        }
     }
 
     nonisolated private static func mayControl(_ bundle: String) -> Bool {
@@ -139,7 +163,8 @@ struct HooksSection: View {
     /// `tty` is always /dev/ttys and digits.
     static func script(_ bundle: String, _ tty: String) -> String? {
         switch bundle {
-        case "com.apple.Terminal": """
+        case "com.apple.Terminal":
+            """
             with timeout of 3 seconds
               tell application id "com.apple.Terminal"
                 repeat with w in windows
@@ -154,7 +179,8 @@ struct HooksSection: View {
               end tell
             end timeout
             """
-        case "com.googlecode.iterm2": """
+        case "com.googlecode.iterm2":
+            """
             with timeout of 3 seconds
               tell application id "com.googlecode.iterm2"
                 repeat with w in windows
@@ -188,18 +214,34 @@ struct Shortcut: Codable, Equatable {
     /// Nil unless Command or Control is held, so ordinary typing can't be taken over.
     init?(_ e: NSEvent) {
         let f = e.modifierFlags
-        guard f.contains(.command) || f.contains(.control), let c = e.charactersIgnoringModifiers?.uppercased(), let first = c.unicodeScalars.first else { return nil }
+        guard f.contains(.command) || f.contains(.control), let c = e.charactersIgnoringModifiers?.uppercased(),
+            let first = c.unicodeScalars.first
+        else { return nil }
         let name: String
         if let n = Self.names[Int(e.keyCode)] { name = n } else if first.value > 32, first.value < 0xF700 { name = c } else { return nil }
         var m = 0
         var s = ""
-        if f.contains(.control) { m |= controlKey; s += "⌃" }
-        if f.contains(.option) { m |= optionKey; s += "⌥" }
-        if f.contains(.shift) { m |= shiftKey; s += "⇧" }
-        if f.contains(.command) { m |= cmdKey; s += "⌘" }
+        if f.contains(.control) {
+            m |= controlKey
+            s += "⌃"
+        }
+        if f.contains(.option) {
+            m |= optionKey
+            s += "⌥"
+        }
+        if f.contains(.shift) {
+            m |= shiftKey
+            s += "⇧"
+        }
+        if f.contains(.command) {
+            m |= cmdKey
+            s += "⌘"
+        }
         self.init(key: UInt32(e.keyCode), modifiers: UInt32(m), label: s + name)
     }
-    private static let names = [kVK_Space: "Space", kVK_Return: "↩", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓"]
+    private static let names = [
+        kVK_Space: "Space", kVK_Return: "↩", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+    ]
 }
 
 /// One shortcut that works in every app, and the small window it opens.
@@ -217,12 +259,14 @@ struct Shortcut: Codable, Equatable {
         guard self.content == nil, !AppModel.isTestRun else { return }
         self.content = content
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, me in
-            guard let me else { return noErr }
-            let panel = Unmanaged<QuickPanel>.fromOpaque(me).takeUnretainedValue()
-            MainActor.assumeIsolated { panel.toggle() }
-            return noErr
-        }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, _, me in
+                guard let me else { return noErr }
+                let panel = Unmanaged<QuickPanel>.fromOpaque(me).takeUnretainedValue()
+                MainActor.assumeIsolated { panel.toggle() }
+                return noErr
+            }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
         // Nothing saved means the usual one; an empty value means it was turned off.
         guard let saved = UserDefaults.standard.data(forKey: Self.setting) else { return register(.standard) }
         register(try? JSONDecoder().decode(Shortcut.self, from: saved))
@@ -235,25 +279,41 @@ struct Shortcut: Codable, Equatable {
     }
 
     /// Lets go of the shortcut while a new one is typed.
-    func pause() { if let hotKey { UnregisterEventHotKey(hotKey) }; hotKey = nil }
+    func pause() {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = nil
+    }
     func resume() { register(shortcut) }
 
     private func register(_ s: Shortcut?) {
         pause()
         problem = nil
-        guard let s else { shortcut = nil; return }
-        let status = RegisterEventHotKey(s.key, s.modifiers, EventHotKeyID(signature: OSType(0x41474D4E), id: 1), GetApplicationEventTarget(), 0, &hotKey)
-        if status == noErr { shortcut = s } else {
+        guard let s else {
+            shortcut = nil
+            return
+        }
+        let status = RegisterEventHotKey(
+            s.key, s.modifiers, EventHotKeyID(signature: OSType(0x4147_4D4E), id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        if status == noErr {
+            shortcut = s
+        } else {
             problem = "\(s.label) is already used by another app."
             hotKey = nil
-            if let old = shortcut, old != s { RegisterEventHotKey(old.key, old.modifiers, EventHotKeyID(signature: OSType(0x41474D4E), id: 1), GetApplicationEventTarget(), 0, &hotKey) }
+            if let old = shortcut, old != s {
+                RegisterEventHotKey(
+                    old.key, old.modifiers, EventHotKeyID(signature: OSType(0x4147_4D4E), id: 1), GetApplicationEventTarget(), 0, &hotKey)
+            }
         }
     }
 
     func toggle() {
         if let panel, panel.isVisible { return close() }
         guard let content else { return }
-        let p = panel ?? KeyPanel(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
+        let p =
+            panel
+            ?? KeyPanel(
+                contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered,
+                defer: true)
         panel = p
         p.title = "Needs you"
         p.titleVisibility = .hidden
@@ -279,7 +339,10 @@ struct Shortcut: Codable, Equatable {
     private final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
         override func cancelOperation(_ sender: Any?) { orderOut(nil) }
-        override func resignKey() { super.resignKey(); orderOut(nil) }
+        override func resignKey() {
+            super.resignKey()
+            orderOut(nil)
+        }
     }
 }
 
@@ -290,11 +353,22 @@ struct QuickPanelView: View {
     let close: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.waiting.isEmpty ? "Nothing needs you" : model.waiting.count == 1 ? "1 session needs you" : "\(model.waiting.count) sessions need you").font(.headline)
-            if model.waiting.isEmpty { Text(model.working == 0 ? "No agents are working." : model.working == 1 ? "1 agent is working." : "\(model.working) agents are working.").foregroundStyle(.secondary) }
+            Text(
+                model.waiting.isEmpty
+                    ? "Nothing needs you" : model.waiting.count == 1 ? "1 session needs you" : "\(model.waiting.count) sessions need you"
+            ).font(.headline)
+            if model.waiting.isEmpty {
+                Text(
+                    model.working == 0
+                        ? "No agents are working." : model.working == 1 ? "1 agent is working." : "\(model.working) agents are working."
+                ).foregroundStyle(.secondary)
+            }
             NeedsYouList(close: close)
             HStack {
-                Button("Open Agent Monitor") { close(); nav.showMain() }
+                Button("Open Agent Monitor") {
+                    close()
+                    nav.showMain()
+                }
                 Spacer()
                 Text("Esc to close").font(.caption).foregroundStyle(.tertiary)
             }
@@ -323,8 +397,14 @@ struct ShortcutRow: View {
     private func record() {
         quick.pause()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-            if e.keyCode == UInt16(kVK_Escape) { stop(); return nil }
-            guard let s = Shortcut(e) else { NSSound.beep(); return nil }
+            if e.keyCode == UInt16(kVK_Escape) {
+                stop()
+                return nil
+            }
+            guard let s = Shortcut(e) else {
+                NSSound.beep()
+                return nil
+            }
             stop()
             quick.set(s)
             return nil

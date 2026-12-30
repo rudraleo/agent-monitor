@@ -4,8 +4,15 @@ import GRDB
 /// An amount the user means to stay under, for everything or for one project or agent.
 /// It warns; it never stops an agent.
 public struct Budget: Codable, Identifiable, Equatable, Hashable, Sendable {
-    public enum Period: String, Codable, CaseIterable, Sendable { case day, week, month
-        public var label: String { switch self { case .day: "Daily"; case .week: "Weekly"; case .month: "Monthly" } }
+    public enum Period: String, Codable, CaseIterable, Sendable {
+        case day, week, month
+        public var label: String {
+            switch self {
+            case .day: "Daily"
+            case .week: "Weekly"
+            case .month: "Monthly"
+            }
+        }
         var noun: String { self == .day ? "today" : self == .week ? "this week" : "this month" }
     }
     public var id = UUID()
@@ -24,7 +31,8 @@ public struct Budget: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 
     public func interval(_ now: Date, _ calendar: Calendar = .current) -> DateInterval {
-        calendar.dateInterval(of: period == .day ? .day : period == .week ? .weekOfYear : .month, for: now) ?? DateInterval(start: now, duration: 86400)
+        calendar.dateInterval(of: period == .day ? .day : period == .week ? .weekOfYear : .month, for: now)
+            ?? DateInterval(start: now, duration: 86400)
     }
 }
 
@@ -57,12 +65,16 @@ public struct PlanLimit: Identifiable, Equatable, Hashable, Sendable {
     }
 
     public var window: String {
-        let w = minutes % 1440 == 0 ? (minutes == 1440 ? "1 day" : "\(minutes / 1440) days") : minutes % 60 == 0 ? (minutes == 60 ? "1 hour" : "\(minutes / 60) hours") : "\(minutes) minutes"
+        let w =
+            minutes % 1440 == 0
+            ? (minutes == 1440 ? "1 day" : "\(minutes / 1440) days")
+            : minutes % 60 == 0 ? (minutes == 60 ? "1 hour" : "\(minutes / 60) hours") : "\(minutes) minutes"
         return name.isEmpty ? w : "\(name), \(w)"
     }
     /// When it runs out at the pace so far, if that is before it resets.
     public var runsOut: Date? {
-        let start = resets.addingTimeInterval(-Double(minutes) * 60), gone = at.timeIntervalSince(start)
+        let start = resets.addingTimeInterval(-Double(minutes) * 60)
+        let gone = at.timeIntervalSince(start)
         // Too early in the window, a pace means little.
         guard used > 0, used < 100, gone > Double(minutes) * 60 * 0.05 else { return nil }
         let end = at.addingTimeInterval((100 - used) / used * gone)
@@ -74,18 +86,25 @@ public struct PlanLimit: Identifiable, Equatable, Hashable, Sendable {
         let r = o.obj("rate_limits")
         return [("five_hour", 300), ("seven_day", 10080)].compactMap { key, minutes in
             let w = r.obj(key)
-            guard let used = w["used_percentage"] as? NSNumber, let resets = w["resets_at"] as? NSNumber, resets.doubleValue > now.timeIntervalSince1970 else { return nil }
-            return PlanLimit(client: .claudeCode, minutes: minutes, used: used.doubleValue, resets: Date(timeIntervalSince1970: resets.doubleValue), at: now)
+            guard let used = w["used_percentage"] as? NSNumber, let resets = w["resets_at"] as? NSNumber,
+                resets.doubleValue > now.timeIntervalSince1970
+            else { return nil }
+            return PlanLimit(
+                client: .claudeCode, minutes: minutes, used: used.doubleValue, resets: Date(timeIntervalSince1970: resets.doubleValue),
+                at: now)
         }
     }
 
     /// From Codex's session file.
     static func codex(_ r: JSON, ts: Double) -> [PlanLimit] {
-        let id = r.str("limit_id"), name = id.isEmpty || id == "codex" ? "" : r.str("limit_name").isEmpty ? id : r.str("limit_name")
+        let id = r.str("limit_id")
+        let name = id.isEmpty || id == "codex" ? "" : r.str("limit_name").isEmpty ? id : r.str("limit_name")
         return ["primary", "secondary"].compactMap { key in
             let w = r.obj(key)
             guard let used = w["used_percent"] as? NSNumber, w.int("window_minutes") > 0, w.int("resets_at") > 0 else { return nil }
-            return PlanLimit(client: .codex, name: name, minutes: w.int("window_minutes"), used: used.doubleValue, resets: Date(timeIntervalSince1970: Double(w.int("resets_at"))), at: Date(timeIntervalSince1970: ts))
+            return PlanLimit(
+                client: .codex, name: name, minutes: w.int("window_minutes"), used: used.doubleValue,
+                resets: Date(timeIntervalSince1970: Double(w.int("resets_at"))), at: Date(timeIntervalSince1970: ts))
         }
     }
 
@@ -106,9 +125,13 @@ extension Store {
     /// Windows that have not reset since they were last reported.
     public func limits(now: Date = Date()) throws -> [PlanLimit] {
         try pool.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM limits WHERE resets > ? ORDER BY client, name, minutes", arguments: [now.timeIntervalSince1970]).compactMap { r in
+            try Row.fetchAll(
+                db, sql: "SELECT * FROM limits WHERE resets > ? ORDER BY client, name, minutes", arguments: [now.timeIntervalSince1970]
+            ).compactMap { r in
                 AgentClient(rawValue: r["client"]).map {
-                    PlanLimit(client: $0, name: r["name"], minutes: r["minutes"], used: r["used"], resets: Date(timeIntervalSince1970: r["resets"]), at: Date(timeIntervalSince1970: r["ts"]))
+                    PlanLimit(
+                        client: $0, name: r["name"], minutes: r["minutes"], used: r["used"],
+                        resets: Date(timeIntervalSince1970: r["resets"]), at: Date(timeIntervalSince1970: r["ts"]))
                 }
             }
         }
@@ -119,13 +142,18 @@ extension Store {
             let s = try billing(since: from, planSince: planSince, project: b.project, client: b.client)
             return b.countsPlan ? s.total : s.total - s.subscription
         }
-        let period = b.interval(now, calendar), spent = try cost(period.start)
+        let period = b.interval(now, calendar)
+        let spent = try cost(period.start)
         let week = now.addingTimeInterval(-7 * 86400)
         // From when this agent or project was first used, not the oldest of all.
-        let first = try pool.read {
-            try Double.fetchOne($0, sql: "SELECT MIN(ts) FROM usage WHERE (?1 = '' OR client = ?1) AND (?2 = '' OR session IN (SELECT id FROM sessions WHERE cwd = ?2))",
-                                arguments: [b.client?.rawValue ?? "", b.project])
-        } ?? now.timeIntervalSince1970
+        let first =
+            try pool.read {
+                try Double.fetchOne(
+                    $0,
+                    sql:
+                        "SELECT MIN(ts) FROM usage WHERE (?1 = '' OR client = ?1) AND (?2 = '' OR session IN (SELECT id FROM sessions WHERE cwd = ?2))",
+                    arguments: [b.client?.rawValue ?? "", b.project])
+            } ?? now.timeIntervalSince1970
         // With less than a week of history, the pace is what there is, over a day at least.
         let days = min(7, max(1, (now.timeIntervalSince1970 - first) / 86400))
         let left = max(0, period.end.timeIntervalSince(now)) / 86400
@@ -133,6 +161,8 @@ extension Store {
     }
 
     public func projects() throws -> [String] {
-        try pool.read { try String.fetchAll($0, sql: "SELECT cwd FROM sessions WHERE cwd <> '' GROUP BY cwd ORDER BY MAX(last) DESC LIMIT 200") }
+        try pool.read {
+            try String.fetchAll($0, sql: "SELECT cwd FROM sessions WHERE cwd <> '' GROUP BY cwd ORDER BY MAX(last) DESC LIMIT 200")
+        }
     }
 }

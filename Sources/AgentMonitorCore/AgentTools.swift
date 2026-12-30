@@ -11,17 +11,24 @@ public struct ToolError: LocalizedError, Equatable {
 enum Program {
     struct Result { let status: Int32, out: Data, err: Data }
 
-    static func run(_ path: String, _ args: [String], home: String, stdin: Data? = nil, extra: [String: String] = [:], timeout: TimeInterval = 180) throws -> Result {
+    static func run(
+        _ path: String, _ args: [String], home: String, stdin: Data? = nil, extra: [String: String] = [:], timeout: TimeInterval = 180
+    ) throws -> Result {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
         // Agents look for project settings in the current folder, so use one that has none.
         p.currentDirectoryURL = FileManager.default.temporaryDirectory
         let own = ProcessInfo.processInfo.environment
-        var env = ["HOME": home, "PATH": AgentTools.folders(home).joined(separator: ":") + ":/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8", "NO_COLOR": "1"]
+        var env = [
+            "HOME": home, "PATH": AgentTools.folders(home).joined(separator: ":") + ":/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8",
+            "NO_COLOR": "1",
+        ]
         for k in ["USER", "LOGNAME", "TMPDIR", "SHELL", "SSH_AUTH_SOCK", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"] { env[k] = own[k] }
         p.environment = env.merging(extra) { _, b in b }
-        let out = Pipe(), err = Pipe(), input = Pipe()
+        let out = Pipe()
+        let err = Pipe()
+        let input = Pipe()
         p.standardOutput = out
         p.standardError = err
         p.standardInput = stdin == nil ? FileHandle.nullDevice : input
@@ -41,13 +48,18 @@ enum Program {
 
     /// Reads all of them to their end. Calls `late` once if that takes too long, then reads on.
     private static func drain(_ files: [Int32], until end: Date, late: () -> Void) -> [Data] {
-        var data = files.map { _ in Data() }, open = Set(files.indices), isLate = false
+        var data = files.map { _ in Data() }
+        var open = Set(files.indices)
+        var isLate = false
         var buffer = [UInt8](repeating: 0, count: 65536)
         while !open.isEmpty {
             // A negative descriptor is skipped.
             var polled = files.indices.map { pollfd(fd: open.contains($0) ? files[$0] : -1, events: Int16(POLLIN), revents: 0) }
             let left = end.timeIntervalSinceNow
-            if left <= 0, !isLate { isLate = true; late() }
+            if left <= 0, !isLate {
+                isLate = true
+                late()
+            }
             let n = poll(&polled, nfds_t(polled.count), isLate ? -1 : Int32(min(left * 1000 + 1, 1e9)))
             if n < 0, errno != EINTR { break }
             guard n > 0 else { continue }
@@ -72,7 +84,8 @@ public struct AgentTools: Sendable {
     }
     public func path(_ t: Tool) -> String? {
         // The tools live in the real home folder even when a test uses another one.
-        (Self.folders(home) + Self.folders(AgentMonitorCore.home)).map { $0 + "/" + t.rawValue }.first(where: FileManager.default.isExecutableFile)
+        (Self.folders(home) + Self.folders(AgentMonitorCore.home)).map { $0 + "/" + t.rawValue }.first(
+            where: FileManager.default.isExecutableFile)
     }
 
     func json(_ t: Tool, _ args: [String]) -> Any? {
@@ -84,11 +97,14 @@ public struct AgentTools: Sendable {
     func run(_ t: Tool, _ args: [String], stdin: Data? = nil) throws -> String {
         guard let p = path(t) else { throw ToolError("The \(t.rawValue) command is not installed.") }
         let r = try Program.run(p, args, home: home, stdin: stdin)
-        let out = String(decoding: r.out, as: UTF8.self), err = String(decoding: r.err, as: UTF8.self)
+        let out = String(decoding: r.out, as: UTF8.self)
+        let err = String(decoding: r.err, as: UTF8.self)
         guard r.status == 0 else {
             // Claude reports failures as one line of JSON.
             let line = out.split(separator: "\n").last.flatMap { PluginContents.object(Data($0.utf8)) }
-            let said = [line?.str("message") ?? "", err, out].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+            let said = [line?.str("message") ?? "", err, out].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first {
+                !$0.isEmpty
+            }
             throw ToolError(said.map { String($0.prefix(600)) } ?? "\(t.rawValue) stopped with status \(r.status).")
         }
         return out
@@ -149,7 +165,8 @@ public struct AgentTools: Sendable {
     // MARK: Plugin options
 
     public struct Option: Identifiable, Sendable {
-        public let id: String, title: String, detail: String, isSecret: Bool, isOnOff: Bool, choices: [String], isRequired: Bool, isSet: Bool
+        public let id: String, title: String, detail: String, isSecret: Bool, isOnOff: Bool, choices: [String], isRequired: Bool,
+            isSet: Bool
         public var value: String
     }
 
@@ -158,10 +175,12 @@ public struct AgentTools: Sendable {
         let o = PluginContents.object(Data(try run(.claude, ["plugin", "configure", e.key, "--json"]).utf8)) ?? [:]
         let set = Set(o["configured"] as? [String] ?? [])
         return o.obj("schema").map { k, v in
-            let s = v as? JSON ?? [:], secret = s.bool("sensitive")
+            let s = v as? JSON ?? [:]
+            let secret = s.bool("sensitive")
             let choices = (o.obj("choices")[k] as? [Any] ?? []).map { ($0 as? JSON)?.str("value") ?? "\($0)" }
             return Option(
-                id: k, title: s.str("title").isEmpty ? k : s.str("title"), detail: s.str("description"), isSecret: secret, isOnOff: s.str("type") == "boolean",
+                id: k, title: s.str("title").isEmpty ? k : s.str("title"), detail: s.str("description"), isSecret: secret,
+                isOnOff: s.str("type") == "boolean",
                 choices: choices, isRequired: s.bool("required"), isSet: set.contains(k), value: secret ? "" : o.obj("inputs").str(k))
         }.sorted { $0.id < $1.id }
     }
@@ -169,22 +188,30 @@ public struct AgentTools: Sendable {
     /// Sent through standard input, so a key never appears in the process list.
     public func save(options: [String: String], for e: AgentExtension) throws {
         try Self.checkName(e.key)
-        try run(.claude, ["plugin", "configure", e.key, "--values-stdin", "--json"], stdin: try JSONSerialization.data(withJSONObject: options))
+        try run(
+            .claude, ["plugin", "configure", e.key, "--values-stdin", "--json"], stdin: try JSONSerialization.data(withJSONObject: options))
     }
 
     // MARK: MCP servers and skills
 
     public func add(_ s: MCPServer, to c: AgentClient) throws {
         try Self.checkName(s.name)
-        guard !s.name.contains("@"), !s.name.contains(" ") else { throw ToolError("Server names can use letters, numbers, dots, dashes and underscores.") }
+        guard !s.name.contains("@"), !s.name.contains(" ") else {
+            throw ToolError("Server names can use letters, numbers, dots, dashes and underscores.")
+        }
         guard !s.command.isEmpty || !s.url.isEmpty else { throw ToolError("Enter a command or an address.") }
         guard !ExtensionInventory(home: home).load(c).contains(where: { $0.kind == .mcp && $0.key == s.name && $0.isManaged }) else {
             throw ToolError("\(c.name) already has a server named \(s.name).")
         }
         switch c {
-        case .claudeCode: try run(.claude, ["mcp", "add-json", s.name, "-", "-s", "user"], stdin: try JSONSerialization.data(withJSONObject: s.json))
+        case .claudeCode:
+            try run(.claude, ["mcp", "add-json", s.name, "-", "-s", "user"], stdin: try JSONSerialization.data(withJSONObject: s.json))
         case .claudeDesktop:
-            guard s.url.isEmpty else { throw ToolError("Claude Desktop's config file takes servers that run on this Mac. Add a web address in Claude, under Settings, Connectors.") }
+            guard s.url.isEmpty else {
+                throw ToolError(
+                    "Claude Desktop's config file takes servers that run on this Mac. Add a web address in Claude, under Settings, Connectors."
+                )
+            }
             try JSONFile.set(home + "/Library/Application Support/Claude/claude_desktop_config.json", ["mcpServers", s.name], s.json)
         case .grokDesktop:
             var o = s.json
@@ -209,12 +236,14 @@ public struct AgentTools: Sendable {
     /// The full settings of a server, credentials included, for copying it to another agent.
     func server(_ e: AgentExtension) throws -> MCPServer {
         let i = ExtensionInventory(home: home)
-        let found: Any? = switch e.client {
-        case .claudeCode where e.path != home + "/.claude.json": (i.json("/.claude.json").obj("projects")[e.path] as? JSON)?.obj("mcpServers")[e.key]
-        case .claudeCode: i.json("/.claude.json").obj("mcpServers")[e.key]
-        case .grokCLI: (json(.grok, ["mcp", "list", "--json"]) as? [JSON] ?? []).first { $0.str("name") == e.key }
-        default: PluginContents.object(FileManager.default.contents(atPath: e.path))?.obj("mcpServers")[e.key]
-        }
+        let found: Any? =
+            switch e.client {
+            case .claudeCode where e.path != home + "/.claude.json":
+                (i.json("/.claude.json").obj("projects")[e.path] as? JSON)?.obj("mcpServers")[e.key]
+            case .claudeCode: i.json("/.claude.json").obj("mcpServers")[e.key]
+            case .grokCLI: (json(.grok, ["mcp", "list", "--json"]) as? [JSON] ?? []).first { $0.str("name") == e.key }
+            default: PluginContents.object(FileManager.default.contents(atPath: e.path))?.obj("mcpServers")[e.key]
+            }
         guard let o = found as? JSON else { throw ToolError("\(e.name) is no longer there.") }
         return MCPServer(name: e.key, o)
     }
@@ -259,7 +288,8 @@ enum JSONFile {
         }
         // Foundation's writer sorts or shuffles keys; JavaScript's keeps their order.
         let js = JSContext()!
-        js.evaluateScript("""
+        js.evaluateScript(
+            """
             function set(text, keys, value) {
               const root = JSON.parse(text); let at = root;
               for (const k of keys.slice(0, -1)) {
@@ -271,8 +301,11 @@ enum JSONFile {
               return JSON.stringify(root, null, 2) + "\\n";
             }
             """)
-        let v = try value.map { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed), as: UTF8.self) }
-        guard let new = js.objectForKeyedSubscript("set").call(withArguments: [text, keys, v ?? NSNull()]), new.isString, let s = new.toString(),
+        let v = try value.map {
+            String(decoding: try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed), as: UTF8.self)
+        }
+        guard let new = js.objectForKeyedSubscript("set").call(withArguments: [text, keys, v ?? NSNull()]), new.isString,
+            let s = new.toString(),
             let after = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? JSON
         else { throw ToolError("\(url.lastPathComponent) could not be changed.") }
         // Everything except the one value must read back the same.
@@ -281,7 +314,9 @@ enum JSONFile {
         }
         if let old {
             try backUp(old, name: url.lastPathComponent)
-            guard FileManager.default.contents(atPath: url.path) == old else { throw ToolError("\(url.lastPathComponent) just changed. Try again.") }
+            guard FileManager.default.contents(atPath: url.path) == old else {
+                throw ToolError("\(url.lastPathComponent) just changed. Try again.")
+            }
         } else {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
@@ -293,7 +328,10 @@ enum JSONFile {
     private static func without(_ o: JSON, _ keys: ArraySlice<String>) -> JSON {
         var o = o
         guard let k = keys.first else { return o }
-        if keys.count == 1 { o[k] = nil; return o }
+        if keys.count == 1 {
+            o[k] = nil
+            return o
+        }
         let inner = without(o.obj(k), keys.dropFirst())
         // An emptied group and a missing one mean the same.
         if o[k] == nil || o[k] is JSON { o[k] = inner.isEmpty ? nil : inner }
@@ -308,6 +346,8 @@ enum JSONFile {
         try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let stamp = Date().formatted(.iso8601.dateSeparator(.omitted).timeSeparator(.omitted))
         let to = backups.appendingPathComponent("\(stamp)-\(UUID().uuidString.prefix(4))-\(name)").path
-        guard FileManager.default.createFile(atPath: to, contents: d, attributes: [.posixPermissions: 0o600]) else { throw ToolError("No backup could be made, so nothing was changed.") }
+        guard FileManager.default.createFile(atPath: to, contents: d, attributes: [.posixPermissions: 0o600]) else {
+            throw ToolError("No backup could be made, so nothing was changed.")
+        }
     }
 }

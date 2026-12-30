@@ -104,7 +104,10 @@ struct EventCell: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8).fill(event.kind == .prompt ? AnyShapeStyle(Palette.blue.opacity(0.12)) : AnyShapeStyle(.quaternary.opacity(0.25))))
+        .background(
+            RoundedRectangle(cornerRadius: 8).fill(
+                event.kind == .prompt ? AnyShapeStyle(Palette.blue.opacity(0.12)) : AnyShapeStyle(.quaternary.opacity(0.25)))
+        )
         .task(id: expanded) {
             guard expanded, detail == nil else { return }
             let e = event
@@ -119,7 +122,8 @@ struct EventCell: View {
             Text(event.title.isEmpty ? event.kind.label : event.title).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 8)
             if showsSession {
-                Text(event.sessionTitle).font(.caption).foregroundStyle(event.client.tint).lineLimit(1).frame(maxWidth: 200, alignment: .trailing)
+                Text(event.sessionTitle).font(.caption).foregroundStyle(event.client.tint).lineLimit(1).frame(
+                    maxWidth: 200, alignment: .trailing)
             }
             if event.status == "error" { Pill(text: "Failed", tint: Palette.critical) }
             if event.status == "running" {
@@ -128,7 +132,8 @@ struct EventCell: View {
                 Pill(text: active ? "Running" : "No result", tint: active ? Palette.good : .secondary)
             }
             if let ms = event.durationMS { Text(Format.ms(Double(ms))).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
-            Text(event.ts, format: .dateTime.month().day().hour().minute().second()).font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+            Text(event.ts, format: .dateTime.month().day().hour().minute().second()).font(.caption.monospacedDigit()).foregroundStyle(
+                .tertiary)
             Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2).foregroundStyle(.tertiary)
         }
         .font(.callout)
@@ -147,7 +152,9 @@ struct EventCell: View {
         HStack {
             if !event.decision.isEmpty { Text("Permission: \(event.decision)") }
             if let server = ToolName.server(event.tool) { Text("MCP server: \(server)") }
-            if detail?.isComplete == false { Text("Only a shortened copy is left. The agent removed its record, or saved conversations were off.") }
+            if detail?.isComplete == false {
+                Text("Only a shortened copy is left. The agent removed its record, or saved conversations were off.")
+            }
             Spacer()
             if showsSession { Button("Open session") { nav.open(session: event.session) }.controlSize(.small) }
         }
@@ -186,8 +193,10 @@ struct ActivityView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Button(overview ? "Hide Overview" : "Show Overview", systemImage: overview ? "chevron.down" : "chevron.right") { overview.toggle() }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                Button(overview ? "Hide Overview" : "Show Overview", systemImage: overview ? "chevron.down" : "chevron.right") {
+                    overview.toggle()
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
                 Spacer()
                 if overview { RangePicker(range: $range) }
             }
@@ -243,7 +252,8 @@ struct ToolsView: View {
         VStack(spacing: 12) {
             HStack {
                 let calls = stats.reduce(0) { $0 + $1.calls }
-                Text("\(stats.count) tools, \(Format.calls(calls)), \(stats.reduce(0) { $0 + $1.errors }.formatted()) failed").foregroundStyle(.secondary)
+                Text("\(stats.count) tools, \(Format.calls(calls)), \(stats.reduce(0) { $0 + $1.errors }.formatted()) failed")
+                    .foregroundStyle(.secondary)
                 Spacer()
                 RangePicker(range: $range)
             }
@@ -291,49 +301,66 @@ struct UsageView: View {
     @State private var from = Date.distantPast
     @State private var bucket = 86400.0
 
-    private struct Key: Equatable { var r: Range; var m: Store.UsageMetric; var g: Store.Grouping }
+    private struct Key: Equatable {
+        var r: Range
+        var m: Store.UsageMetric
+        var g: Store.Grouping
+    }
 
     var body: some View {
-        ScrollView { VStack(spacing: 14) {
-            HStack {
-                Picker("Measure", selection: $metric) { ForEach(Store.UsageMetric.allCases, id: \.self) { Text($0.rawValue) } }
-                    .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
-                Spacer()
-                ExportButton(report: "usage") { ["since": range.since, "by": group == .client ? "agent" : group.rawValue.lowercased()] }
-                RangePicker(range: $range)
-            }
-            BillingPanel(split: split)
-            HStack(alignment: .top, spacing: 14) { BudgetsPanel(); LimitsPanel() }
-            if !drivers.isEmpty { CostDriversPanel(drivers: drivers) }
-            if !prompts.isEmpty || !addons.isEmpty {
-                HStack(alignment: .top, spacing: 14) {
-                    if !prompts.isEmpty { PromptsPanel(prompts: prompts) }
-                    if !addons.isEmpty { AddonsPanel(addons: addons).frame(maxWidth: prompts.isEmpty ? .infinity : 420) }
+        ScrollView {
+            VStack(spacing: 14) {
+                HStack {
+                    Picker("Measure", selection: $metric) { ForEach(Store.UsageMetric.allCases, id: \.self) { Text($0.rawValue) } }
+                        .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                    Spacer()
+                    ExportButton(report: "usage") {
+                        ["since": range.since, "by": group == .client ? "agent" : group.rawValue.lowercased()]
+                    }
+                    RangePicker(range: $range)
                 }
+                BillingPanel(split: split)
+                HStack(alignment: .top, spacing: 14) {
+                    BudgetsPanel()
+                    LimitsPanel()
+                }
+                if !drivers.isEmpty { CostDriversPanel(drivers: drivers) }
+                if !prompts.isEmpty || !addons.isEmpty {
+                    HStack(alignment: .top, spacing: 14) {
+                        if !prompts.isEmpty { PromptsPanel(prompts: prompts) }
+                        if !addons.isEmpty { AddonsPanel(addons: addons).frame(maxWidth: prompts.isEmpty ? .infinity : 420) }
+                    }
+                }
+                if series.isEmpty {
+                    Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    UsageChartPanel(
+                        title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series,
+                        from: from, bucket: bucket, metric: metric)
+                }
+                HStack {
+                    Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
+                        .pickerStyle(.segmented).fixedSize()
+                    Spacer()
+                    Text("Costs are API list prices, or what the agent recorded. A subscription does not bill them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Table(rows) {
+                    TableColumn(group.rawValue) { Text($0.name).help($0.name) }.width(min: 200)
+                    TableColumn("Requests") { Text($0.requests.formatted()).monospacedDigit() }
+                    TableColumn("New input") { Text(Format.tokens($0.input)).monospacedDigit() }
+                    TableColumn("Cache written") { Text(Format.tokens($0.cacheWrite)).monospacedDigit() }
+                    TableColumn("Cache read") { Text(Format.tokens($0.cacheRead)).monospacedDigit() }
+                    TableColumn("Output") { Text(Format.tokens($0.output)).monospacedDigit() }
+                    TableColumn("Cost") { Text(Format.cost($0.cost)).monospacedDigit() }
+                }
+                .scrollContentBackground(.hidden)
+                // As tall as its rows, so the page scrolls and not the table. Many branches scroll inside it.
+                .frame(height: CGFloat(min(max(rows.count, 1), 20)) * 28 + 36)
+                .scrollDisabled(rows.count <= 20)
             }
-            if series.isEmpty { Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60) } else { UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric) }
-            HStack {
-                Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
-                    .pickerStyle(.segmented).fixedSize()
-                Spacer()
-                Text("Costs are API list prices, or what the agent recorded. A subscription does not bill them.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Table(rows) {
-                TableColumn(group.rawValue) { Text($0.name).help($0.name) }.width(min: 200)
-                TableColumn("Requests") { Text($0.requests.formatted()).monospacedDigit() }
-                TableColumn("New input") { Text(Format.tokens($0.input)).monospacedDigit() }
-                TableColumn("Cache written") { Text(Format.tokens($0.cacheWrite)).monospacedDigit() }
-                TableColumn("Cache read") { Text(Format.tokens($0.cacheRead)).monospacedDigit() }
-                TableColumn("Output") { Text(Format.tokens($0.output)).monospacedDigit() }
-                TableColumn("Cost") { Text(Format.cost($0.cost)).monospacedDigit() }
-            }
-            .scrollContentBackground(.hidden)
-            // As tall as its rows, so the page scrolls and not the table. Many branches scroll inside it.
-            .frame(height: CGFloat(min(max(rows.count, 1), 20)) * 28 + 36)
-            .scrollDisabled(rows.count <= 20)
+            .padding(16)
         }
-        .padding(16) }
         .orNothingYet(model.sessions.isEmpty)
         .task(id: ReloadKey(input: Key(r: range, m: metric, g: group), revision: model.revision)) {
             let (r, m, g) = (range, metric, group)
@@ -365,11 +392,14 @@ struct ProcessesView: View {
         return Dictionary(grouping: model.processes, by: \.root).compactMap { root, ps -> Node? in
             guard let head = ps.first(where: { $0.pid == root }) ?? ps.first else { return nil }
             let kids = ps.sorted { ($0.memory, $0.pid) > ($1.memory, $1.pid) }.map {
-                Node(id: "\($0.pid)", name: $0.name, role: $0.role, pid: String($0.pid), cpu: $0.cpu, memory: $0.memory, watts: $0.watts, threads: $0.threads, client: $0.client)
+                Node(
+                    id: "\($0.pid)", name: $0.name, role: $0.role, pid: String($0.pid), cpu: $0.cpu, memory: $0.memory, watts: $0.watts,
+                    threads: $0.threads, client: $0.client)
             }
             let title = head.session.flatMap { titles[$0] }
             return Node(
-                id: "root-\(root)", name: title.map { "\(head.client.name): \($0)" } ?? head.client.name, role: ps.count == 1 ? "1 process" : "\(ps.count) processes",
+                id: "root-\(root)", name: title.map { "\(head.client.name): \($0)" } ?? head.client.name,
+                role: ps.count == 1 ? "1 process" : "\(ps.count) processes",
                 pid: String(root), cpu: ps.reduce(0) { $0 + $1.cpu }, memory: ps.reduce(0) { $0 + $1.memory },
                 watts: ps.reduce(0) { $0 + $1.watts }, threads: ps.reduce(0) { $0 + $1.threads }, client: head.client, children: kids)
         }
@@ -391,7 +421,9 @@ struct ProcessesView: View {
             TableColumn("Threads") { Text("\($0.threads)").monospacedDigit() }.width(70)
             TableColumn("Process id") { Text($0.pid).monospacedDigit().foregroundStyle(.secondary) }.width(80)
             TableColumn("") { n in
-                if n.children != nil, let pid = Int32(n.pid) { StopButton(root: pid, name: n.name).labelStyle(.iconOnly).buttonStyle(.borderless) }
+                if n.children != nil, let pid = Int32(n.pid) {
+                    StopButton(root: pid, name: n.name).labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
             }.width(30)
         }
         .orNothingYet(model.processes.isEmpty, "No agent is running right now.")
@@ -408,11 +440,15 @@ struct NothingYet: View {
     var body: some View {
         let names = AgentClient.allCases.filter(model.detected.contains).map(\.name).formatted()
         ContentUnavailableView {
-            Label(text != nil ? "Nothing to show" : model.detected.isEmpty ? "No agents found" : "Nothing to show yet", systemImage: "binoculars")
+            Label(
+                text != nil ? "Nothing to show" : model.detected.isEmpty ? "No agents found" : "Nothing to show yet",
+                systemImage: "binoculars")
         } description: {
-            Text(text ?? (model.detected.isEmpty
-                ? "Use a coding agent such as Claude Code, Codex, Grok or Gemini CLI on this Mac, and it appears here."
-                : "Found on this Mac: \(names). What they do appears here once one of them has a session."))
+            Text(
+                text
+                    ?? (model.detected.isEmpty
+                        ? "Use a coding agent such as Claude Code, Codex, Grok or Gemini CLI on this Mac, and it appears here."
+                        : "Found on this Mac: \(names). What they do appears here once one of them has a session."))
         } actions: {
             if text == nil, !model.detected.isDisjoint(with: AgentLaunch.clients) { Button("Start an Agent") { nav.launchShown = true } }
         }

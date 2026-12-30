@@ -11,7 +11,8 @@ public enum Vault {
 
     /// Nil when there is none. Throws if the Keychain is locked or access was refused.
     public static func key() throws -> SymmetricKey? {
-        var q = item, found: CFTypeRef?
+        var q = item
+        var found: CFTypeRef?
         q[kSecReturnData as String] = true
         switch SecItemCopyMatching(q as CFDictionary, &found) {
         case errSecSuccess: return (found as? Data).map { SymmetricKey(data: $0) }

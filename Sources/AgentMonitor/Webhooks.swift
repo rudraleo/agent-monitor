@@ -25,11 +25,16 @@ import SwiftUI
     func save(_ w: Webhook, address: URL?) async throws {
         if w.signs == true, !AppModel.isTestRun {
             let secrets = secrets
-            try await offMainThrowing { if (try? secrets.signing(w.id)) == nil { try secrets.save(signing: WebhookSender.newSecret(), for: w.id) } }
+            try await offMainThrowing {
+                if (try? secrets.signing(w.id)) == nil { try secrets.save(signing: WebhookSender.newSecret(), for: w.id) }
+            }
         }
         if let address {
-            if AppModel.isTestRun { testAddresses[w.id] = address }
-            else { try await offMainThrowing { [secrets] in try secrets.save(address, for: w.id) } }
+            if AppModel.isTestRun {
+                testAddresses[w.id] = address
+            } else {
+                try await offMainThrowing { [secrets] in try secrets.save(address, for: w.id) }
+            }
             outcomes[w.id] = nil
         }
         if let i = all.firstIndex(where: { $0.id == w.id }) { all[i] = w } else { all.append(w) }
@@ -70,8 +75,13 @@ import SwiftUI
                     guard all.first(where: { $0.id == w.id })?.isOn == true else { return }
                     var problem: String?
                     var tries = 0
-                    do { try await WebhookSender().send(m, to: address(w), as: w.service, secret: signing(w)) { tries = $0 } } catch { problem = error.localizedDescription }
-                    if let store { let (n, p) = (tries, problem); _ = await offMain { try? store.record(delivery: m.title, to: w.id, attempts: n, problem: p) } }
+                    do { try await WebhookSender().send(m, to: address(w), as: w.service, secret: signing(w)) { tries = $0 } } catch {
+                        problem = error.localizedDescription
+                    }
+                    if let store {
+                        let (n, p) = (tries, problem)
+                        _ = await offMain { try? store.record(delivery: m.title, to: w.id, attempts: n, problem: p) }
+                    }
                     guard all.contains(where: { $0.id == w.id }) else { return }
                     outcomes[w.id] = Outcome(at: .now, problem: problem)
                 }
@@ -90,7 +100,8 @@ import SwiftUI
         do {
             let to = if let typed { typed } else { try await address(w) }
             // Someone is watching, so a failure is shown at once instead of retried.
-            try await WebhookSender(waits: []).send(WebhookMessage(), to: to, as: w.service, secret: all.contains { $0.id == w.id && $0.signs == true } ? signing(w) : nil)
+            try await WebhookSender(waits: []).send(
+                WebhookMessage(), to: to, as: w.service, secret: all.contains { $0.id == w.id && $0.signs == true } ? signing(w) : nil)
             if typed == nil { outcomes[w.id] = Outcome(at: .now, problem: nil) }
             return nil
         } catch { return error.localizedDescription }
@@ -118,20 +129,25 @@ struct WebhooksPanel: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(w.name.isEmpty ? w.service.name : w.name)
-                        Text(AlertKind.allCases.filter(w.kinds.contains).map(\.label).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                        Text(AlertKind.allCases.filter(w.kinds.contains).map(\.label).joined(separator: ", ")).font(.caption)
+                            .foregroundStyle(.secondary)
                         if let o = hooks.outcomes[w.id] {
                             if let p = o.problem {
-                                Label("Not sent. \(p)", systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Palette.critical)
+                                Label("Not sent. \(p)", systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(
+                                    Palette.critical)
                             } else {
-                                Text("Last sent \(o.at, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.secondary)
+                                Text("Last sent \(o.at, format: .relative(presentation: .named))").font(.caption).foregroundStyle(
+                                    .secondary)
                             }
                         }
                     }
                     Spacer()
                     Button("Edit") { editing = w }.controlSize(.small)
                     Button("Remove", systemImage: "trash") { removing = w }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove")
-                    Toggle("Send to \(w.name.isEmpty ? w.service.name : w.name)", isOn: Binding(get: { w.isOn }, set: { hooks.setOn(w, $0) }))
-                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    Toggle(
+                        "Send to \(w.name.isEmpty ? w.service.name : w.name)", isOn: Binding(get: { w.isOn }, set: { hooks.setOn(w, $0) })
+                    )
+                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
                 }
                 if w.id != hooks.all.last?.id { Divider() }
             }
@@ -143,8 +159,13 @@ struct WebhooksPanel: View {
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
         ) { w in
             Button("Remove", role: .destructive) { Task { problem = await hooks.remove(w) } }
-        } message: { _ in Text("Its address is deleted from this Mac. The webhook still exists at the service until you delete it there.") }
-        .alert("The webhook could not be removed", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {} message: { Text(problem ?? "") }
+        } message: { _ in
+            Text("Its address is deleted from this Mac. The webhook still exists at the service until you delete it there.")
+        }
+        .alert("The webhook could not be removed", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        } message: {
+            Text(problem ?? "")
+        }
     }
 }
 
@@ -187,8 +208,11 @@ struct WebhookSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(AlertKind.allCases) { k in
                             HStack(spacing: 6) {
-                                Toggle(k.label, isOn: Binding(
-                                    get: { hook.kinds.contains(k) }, set: { if $0 { hook.kinds.insert(k) } else { hook.kinds.remove(k) } }))
+                                Toggle(
+                                    k.label,
+                                    isOn: Binding(
+                                        get: { hook.kinds.contains(k) },
+                                        set: { if $0 { hook.kinds.insert(k) } else { hook.kinds.remove(k) } }))
                                 if hook.kinds.contains(k), !model.alertSettings.enabled.contains(k) {
                                     Text("This alert is off").font(.caption).foregroundStyle(.secondary)
                                 }
@@ -214,22 +238,28 @@ struct WebhookSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading).card(padding: 12, radius: 8)
             Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let result {
-                Text(result.text).font(.callout).foregroundStyle(result.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.primary))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(result.text).font(.callout).foregroundStyle(
+                    result.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.primary)
+                )
+                .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Send Test") { run { a in
-                    if let p = await model.webhooks.sendTest(hook, address: a) { return (p, true) }
-                    return ("Sent. Check that it arrived.", false)
-                } }.disabled(!canSend)
+                Button("Send Test") {
+                    run { a in
+                        if let p = await model.webhooks.sendTest(hook, address: a) { return (p, true) }
+                        return ("Sent. Check that it arrived.", false)
+                    }
+                }.disabled(!canSend)
                 if isBusy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { run { a in
-                    do { try await model.webhooks.save(hook, address: a) } catch { return (error.localizedDescription, true) }
-                    dismiss()
-                    return nil
-                } }.keyboardShortcut(.defaultAction).disabled(!canSend || hook.kinds.isEmpty)
+                Button("Save") {
+                    run { a in
+                        do { try await model.webhooks.save(hook, address: a) } catch { return (error.localizedDescription, true) }
+                        dismiss()
+                        return nil
+                    }
+                }.keyboardShortcut(.defaultAction).disabled(!canSend || hook.kinds.isEmpty)
             }
         }
         .padding(24).frame(width: 540)
@@ -247,16 +277,22 @@ struct WebhookSheet: View {
     }
 
     private var note: String {
-        let base = "Prompts, replies and commands are never sent. " + (hook.includesNames
-            ? "A session's name is often the first words you typed in it."
-            : "Session names are left out.")
-        return hook.service == .ntfy ? base + " Anyone who knows a topic's name on ntfy.sh can read it, so pick one that's hard to guess." : base
+        let base =
+            "Prompts, replies and commands are never sent. "
+            + (hook.includesNames
+                ? "A session's name is often the first words you typed in it."
+                : "Session names are left out.")
+        return hook.service == .ntfy
+            ? base + " Anyone who knows a topic's name on ntfy.sh can read it, so pick one that's hard to guess." : base
     }
 
     private func run(_ work: @escaping (URL?) async -> (String, Bool)?) {
         result = nil
         let url: URL?
-        do { url = address.isEmpty ? nil : try Webhook.address(address) } catch { result = (error.localizedDescription, true); return }
+        do { url = address.isEmpty ? nil : try Webhook.address(address) } catch {
+            result = (error.localizedDescription, true)
+            return
+        }
         isBusy = true
         Task {
             result = await work(url).map { (text: $0.0, isProblem: $0.1) }
@@ -277,13 +313,24 @@ struct DeliveriesSheet: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if all.isEmpty { ContentUnavailableView("Nothing sent yet", systemImage: "paperplane") } else {
+            if all.isEmpty {
+                ContentUnavailableView("Nothing sent yet", systemImage: "paperplane")
+            } else {
                 Table(all) {
-                    TableColumn("Time") { Text($0.at, format: .dateTime.month().day().hour().minute().second()).monospacedDigit() }.width(120)
-                    TableColumn("To") { d in Text(model.webhooks.all.first { $0.id == d.webhook }.map { $0.name.isEmpty ? $0.service.name : $0.name } ?? "Removed") }.width(110)
+                    TableColumn("Time") { Text($0.at, format: .dateTime.month().day().hour().minute().second()).monospacedDigit() }.width(
+                        120)
+                    TableColumn("To") { d in
+                        Text(
+                            model.webhooks.all.first { $0.id == d.webhook }.map { $0.name.isEmpty ? $0.service.name : $0.name } ?? "Removed"
+                        )
+                    }.width(110)
                     TableColumn("Alert") { Text($0.title).help($0.title) }
                     TableColumn("Tries") { Text("\($0.attempts)").monospacedDigit() }.width(40)
-                    TableColumn("Result") { Text($0.problem ?? "Sent").foregroundStyle($0.problem == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.critical)).help($0.problem ?? "Sent") }
+                    TableColumn("Result") {
+                        Text($0.problem ?? "Sent").foregroundStyle(
+                            $0.problem == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.critical)
+                        ).help($0.problem ?? "Sent")
+                    }
                 }
                 .scrollContentBackground(.hidden)
             }

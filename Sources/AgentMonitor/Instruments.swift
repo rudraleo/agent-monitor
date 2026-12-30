@@ -96,7 +96,8 @@ struct AgentTile: View {
     var chartHeight: CGFloat = 32
 
     private var status: (text: String, tint: Color?) {
-        let asking = open.filter { $0.status == .needsYou }.count, working = open.filter { $0.status == .working }.count
+        let asking = open.filter { $0.status == .needsYou }.count
+        let working = open.filter { $0.status == .working }.count
         if processes.isEmpty { return ("Not running", nil) }
         if asking > 0 { return ("\(asking) waiting for you", Palette.critical) }
         if working > 0 { return ("\(working) working, \(open.count) open", Palette.good) }
@@ -116,7 +117,8 @@ struct AgentTile: View {
                     }
                 }
             }
-            TrendChart(samples: samples, \.cpu, measure: .cpu, tint: Palette.cpu, height: chartHeight, isFilled: false, top: top, span: 300).equatable()
+            TrendChart(samples: samples, \.cpu, measure: .cpu, tint: Palette.cpu, height: chartHeight, isFilled: false, top: top, span: 300)
+                .equatable()
             HStack(alignment: .top, spacing: 6) {
                 fact("CPU", running ? Format.cpu(processes.reduce(0) { $0 + $1.cpu }) : "–")
                 fact("Memory", running ? Format.bytes(processes.reduce(0) { $0 + $1.memory }) : "–")
@@ -167,12 +169,14 @@ struct ActivityLine: View {
     var body: some View {
         HStack(spacing: 9) {
             Image(systemName: event.kind.symbol).foregroundStyle(event.kind.tint).frame(width: 18)
-            Text(event.kind == .tool ? ToolName.short(event.tool) : event.kind.label).fontWeight(.medium).frame(width: 120, alignment: .leading)
+            Text(event.kind == .tool ? ToolName.short(event.tool) : event.kind.label).fontWeight(.medium).frame(
+                width: 120, alignment: .leading)
             Text(event.title).foregroundStyle(.secondary).truncationMode(.tail)
             Spacer(minLength: 12)
             if event.status == "error" { Pill(text: "Failed", tint: Palette.critical) }
             Text(event.sessionTitle).font(.caption).foregroundStyle(.secondary).frame(width: 190, alignment: .trailing)
-            Text(event.ts, format: .dateTime.hour().minute().second()).font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 84, alignment: .trailing)
+            Text(event.ts, format: .dateTime.hour().minute().second()).font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(
+                width: 84, alignment: .trailing)
         }
         .font(.callout).lineLimit(1).contentShape(Rectangle())
     }

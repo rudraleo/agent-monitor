@@ -18,7 +18,8 @@ private func current() async throws -> Glance {
 
 struct WaitingAgents: AppIntent {
     static let title: LocalizedStringResource = "Get Agents Waiting for Me"
-    static let description = IntentDescription("Gives the titles of sessions that need a permission or an answer, or have finished their turn.")
+    static let description = IntentDescription(
+        "Gives the titles of sessions that need a permission or an answer, or have finished their turn.")
     @Parameter(title: "Only Those That Ask Something", default: false) var onlyAsking: Bool
     func perform() async throws -> some IntentResult & ReturnsValue<[String]> {
         let g = try await current()
@@ -35,7 +36,8 @@ struct WorkingAgents: AppIntent {
 struct CostToday: AppIntent {
     static let title: LocalizedStringResource = "Get Agent Cost Today"
     static let description = IntentDescription("Gives today's cost in US dollars, estimated at list prices.")
-    @Parameter(title: "Only What Is Charged by Use", description: "Leaves out usage that a plan covers.", default: false) var onlyCharges: Bool
+    @Parameter(title: "Only What Is Charged by Use", description: "Leaves out usage that a plan covers.", default: false) var onlyCharges:
+        Bool
     func perform() async throws -> some IntentResult & ReturnsValue<Double> {
         let g = try await current()
         return .result(value: onlyCharges ? g.chargesToday : g.costToday)

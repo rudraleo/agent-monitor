@@ -37,7 +37,10 @@ public struct ClaudeAccount: Sendable, Equatable {
     init?(json: Data) {
         guard let a = (try? JSONDecoder().decode(File.self, from: json))?.oauthAccount else { return nil }
         let type = a.organizationType ?? ""
-        let names = ["claude_max": "Claude Max", "claude_pro": "Claude Pro", "claude_team": "Claude Team", "claude_enterprise": "Claude Enterprise", "claude_ultra": "Claude Ultra"]
+        let names = [
+            "claude_max": "Claude Max", "claude_pro": "Claude Pro", "claude_team": "Claude Team", "claude_enterprise": "Claude Enterprise",
+            "claude_ultra": "Claude Ultra",
+        ]
         isSubscription = names[type] != nil || (a.billingType ?? "").contains("subscription")
         plan = names[type] ?? (isSubscription ? "Claude subscription" : "Claude API account")
         since = a.subscriptionCreatedAt.flatMap(Parse.date).map(Date.init(timeIntervalSince1970:))
@@ -93,7 +96,9 @@ enum SignIn {
     static func variables(inSettings paths: [String]) -> Set<String> {
         var found: Set<String> = []
         for p in paths {
-            guard let d = FileManager.default.contents(atPath: p), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSON else { continue }
+            guard let d = FileManager.default.contents(atPath: p), let o = (try? JSONSerialization.jsonObject(with: d)) as? JSON else {
+                continue
+            }
             if !o.str("apiKeyHelper").isEmpty { found.insert("apiKeyHelper") }
             for (k, v) in o.obj("env") where names.contains(k) && !["", "0", "false"].contains("\(v)") { found.insert(k) }
         }
@@ -102,7 +107,8 @@ enum SignIn {
 
     /// Follows the order Claude Code itself uses (code.claude.com/docs/en/authentication).
     static func billing(_ v: Set<String>, account: ClaudeAccount?) -> Billing {
-        if !v.isDisjoint(with: cloud) || v.contains("ANTHROPIC_AUTH_TOKEN") || v.contains("ANTHROPIC_API_KEY") || v.contains("apiKeyHelper") {
+        if !v.isDisjoint(with: cloud) || v.contains("ANTHROPIC_AUTH_TOKEN") || v.contains("ANTHROPIC_API_KEY") || v.contains("apiKeyHelper")
+        {
             return .api
         }
         if v.contains("CLAUDE_CODE_OAUTH_TOKEN") { return .subscription }
@@ -117,9 +123,12 @@ public final class BillingWatcher: @unchecked Sendable {
     public init() {}
 
     /// Returns true when something new was saved.
-    public func observe(sessions: [SessionRow], processes: [AgentProcess], account: ClaudeAccount?, store: Store, now: Date = Date()) -> Bool {
+    public func observe(sessions: [SessionRow], processes: [AgentProcess], account: ClaudeAccount?, store: Store, now: Date = Date())
+        -> Bool
+    {
         let roots = Dictionary(processes.filter { $0.pid == $0.root }.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
-        var seen: Set<String> = [], changed = false
+        var seen: Set<String> = []
+        var changed = false
         for s in sessions where s.client == .claudeCode && !s.statusIsEstimated {
             guard let pid = s.pid, let p = roots[pid] else { continue }
             let key = "\(pid)-\(p.started.timeIntervalSince1970)"

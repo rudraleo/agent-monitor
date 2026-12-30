@@ -11,15 +11,23 @@ struct BudgetsPanel: View {
             Button("Add a Budget…", systemImage: "plus") { editing = Budget() }.controlSize(.small)
         } content: {
             if model.alertSettings.budgets.isEmpty {
-                Text("Set an amount for a day, week or month, for everything or one project or agent. You are told when it is used up, and before that when the pace leads past it.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text(
+                    "Set an amount for a day, week or month, for everything or one project or agent. You are told when it is used up, and before that when the pace leads past it."
+                )
+                .font(.callout).foregroundStyle(.secondary)
             }
             ForEach(model.budgets) { b in
-                Button { editing = b.budget } label: { BudgetLine(state: b).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help("Change this budget")
+                Button {
+                    editing = b.budget
+                } label: {
+                    BudgetLine(state: b).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("Change this budget")
             }
         }
-        .sheet(item: $editing) { BudgetSheet(budget: $0, isNew: !model.alertSettings.budgets.contains(where: { b in b.id == editing?.id })) }
+        .sheet(item: $editing) {
+            BudgetSheet(budget: $0, isNew: !model.alertSettings.budgets.contains(where: { b in b.id == editing?.id }))
+        }
     }
 }
 
@@ -34,9 +42,12 @@ struct BudgetLine: View {
             }
             .font(.callout)
             UsedBar(fraction: state.fraction, tint: state.isOver ? Palette.critical : state.willGoOver ? Palette.warning : Palette.good)
-            Text(state.isOver ? "Used up. Resets \(state.period.end.formatted(.dateTime.month(.abbreviated).day()))"
-                : "\(state.willGoOver ? "May run out: about" : "On course for about") \(Format.cost(state.projected)) at the pace of the last 7 days")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(
+                state.isOver
+                    ? "Used up. Resets \(state.period.end.formatted(.dateTime.month(.abbreviated).day()))"
+                    : "\(state.willGoOver ? "May run out: about" : "On course for about") \(Format.cost(state.projected)) at the pace of the last 7 days"
+            )
+            .font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -64,30 +75,46 @@ struct BudgetSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Picker("Period", selection: $budget.period) { ForEach(Budget.Period.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+                Picker("Period", selection: $budget.period) { ForEach(Budget.Period.allCases, id: \.self) { Text($0.label).tag($0) } }
+                    .pickerStyle(.segmented)
                 TextField("Amount in US dollars", value: $budget.amount, format: .number)
                 Picker("Project", selection: $budget.project) {
                     Text("Every project").tag("")
-                    ForEach(projects.contains(budget.project) || budget.project.isEmpty ? projects : [budget.project] + projects, id: \.self) {
+                    ForEach(
+                        projects.contains(budget.project) || budget.project.isEmpty ? projects : [budget.project] + projects, id: \.self
+                    ) {
                         Text(($0 as NSString).abbreviatingWithTildeInPath).tag($0)
                     }
                 }
                 Picker("Agent", selection: $budget.client) {
                     Text("Every agent").tag(AgentClient?.none)
-                    ForEach(AgentClient.allCases.filter { model.detected.contains($0) || budget.client == $0 }) { Text($0.name).tag(Optional($0)) }
+                    ForEach(AgentClient.allCases.filter { model.detected.contains($0) || budget.client == $0 }) {
+                        Text($0.name).tag(Optional($0))
+                    }
                 }
                 Toggle(isOn: $budget.countsPlan) {
                     Text("Include plan usage")
-                    Text("Counts usage that a plan covers, at API list prices. Off, a budget leaves out what a plan covers and counts the rest, including agents that do not say who pays.")
+                    Text(
+                        "Counts usage that a plan covers, at API list prices. Off, a budget leaves out what a plan covers and counts the rest, including agents that do not say who pays."
+                    )
                 }
             }
             .formStyle(.grouped)
             HStack {
-                if !isNew { Button("Remove", role: .destructive) { model.alertSettings.budgets.removeAll { $0.id == budget.id }; done() } }
+                if !isNew {
+                    Button("Remove", role: .destructive) {
+                        model.alertSettings.budgets.removeAll { $0.id == budget.id }
+                        done()
+                    }
+                }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    if let i = model.alertSettings.budgets.firstIndex(where: { $0.id == budget.id }) { model.alertSettings.budgets[i] = budget } else { model.alertSettings.budgets.append(budget) }
+                    if let i = model.alertSettings.budgets.firstIndex(where: { $0.id == budget.id }) {
+                        model.alertSettings.budgets[i] = budget
+                    } else {
+                        model.alertSettings.budgets.append(budget)
+                    }
                     done()
                 }
                 .keyboardShortcut(.defaultAction).disabled(!(budget.amount > 0 && budget.amount < 1e9))
@@ -116,9 +143,12 @@ struct LimitsPanel: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("See how much of your Claude plan is used")
-                            Text(problem ?? "Claude Code gives this to its status line only. This adds to your status line in its settings, after a backup, and keeps what it shows.")
-                                .font(.caption).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.critical))
-                                .fixedSize(horizontal: false, vertical: true)
+                            Text(
+                                problem
+                                    ?? "Claude Code gives this to its status line only. This adds to your status line in its settings, after a backup, and keeps what it shows."
+                            )
+                            .font(.caption).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.critical))
+                            .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                         Button("Turn On") { Task { problem = await model.setReadsLimits(true) } }.controlSize(.small)
@@ -140,7 +170,9 @@ struct LimitLine: View {
                 Text("\(limit.used.formatted(.number.precision(.fractionLength(0))))% used").monospacedDigit().foregroundStyle(.secondary)
             }
             .font(.callout)
-            UsedBar(fraction: limit.used / 100, tint: limit.used >= 90 ? Palette.critical : limit.runsOut != nil ? Palette.warning : Palette.good)
+            UsedBar(
+                fraction: limit.used / 100,
+                tint: limit.used >= 90 ? Palette.critical : limit.runsOut != nil ? Palette.warning : Palette.good)
             HStack(spacing: 4) {
                 if let end = limit.runsOut { Text("At this pace it runs out \(when(end)).") }
                 Text("Resets \(when(limit.resets)). Reported \(limit.at.formatted(.relative(presentation: .named))).")
@@ -150,7 +182,8 @@ struct LimitLine: View {
         .accessibilityElement(children: .combine)
     }
     private func when(_ d: Date) -> String {
-        Calendar.current.isDateInToday(d) ? "at \(d.formatted(date: .omitted, time: .shortened))" : d.formatted(.dateTime.weekday().hour().minute())
+        Calendar.current.isDateInToday(d)
+            ? "at \(d.formatted(date: .omitted, time: .shortened))" : d.formatted(.dateTime.weekday().hour().minute())
     }
 }
 
@@ -166,7 +199,10 @@ struct ExportButton: View {
             Button("JSON…") { save("json") }
         }
         .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize().help("Save this as a file")
-        .alert("The file could not be saved", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {} message: { Text(problem ?? "") }
+        .alert("The file could not be saved", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        } message: {
+            Text(problem ?? "")
+        }
     }
     private func save(_ kind: String) {
         let panel = NSSavePanel()
@@ -199,11 +235,18 @@ struct StopButton: View {
         .help("Stop this agent and everything it started").disabled(root <= 0)
         .confirmationDialog("Stop \(name)?", isPresented: $asks) {
             Button("Stop", role: .destructive) { stop() }
-        } message: { Text("It and the \(max(0, group.count - 1)) processes it started are asked to quit. Work it has not saved may be lost.") }
+        } message: {
+            Text("It and the \(max(0, group.count - 1)) processes it started are asked to quit. Work it has not saved may be lost.")
+        }
     }
     private func stop() {
         // An app gets the chance to ask about unsaved work.
-        if let p = group.first(where: { $0.pid == root }), ProcessStop.isRunning(p), let app = NSRunningApplication(processIdentifier: root), app.activationPolicy == .regular { app.terminate(); return }
+        if let p = group.first(where: { $0.pid == root }), ProcessStop.isRunning(p),
+            let app = NSRunningApplication(processIdentifier: root), app.activationPolicy == .regular
+        {
+            app.terminate()
+            return
+        }
         ProcessStop.stop(group)
         model.checkStopped(name, group)
     }
@@ -213,8 +256,13 @@ struct StopButton: View {
 struct ForceStop: ViewModifier {
     @Environment(AppModel.self) private var model
     func body(content: Content) -> some View {
-        content.confirmationDialog("\(model.unstopped?.name ?? "") is still running", isPresented: Binding(get: { model.unstopped != nil }, set: { if !$0 { model.unstopped = nil } }), presenting: model.unstopped) { u in
+        content.confirmationDialog(
+            "\(model.unstopped?.name ?? "") is still running",
+            isPresented: Binding(get: { model.unstopped != nil }, set: { if !$0 { model.unstopped = nil } }), presenting: model.unstopped
+        ) { u in
             Button("Force Stop", role: .destructive) { ProcessStop.stop(u.processes, force: true) }
-        } message: { u in Text("\(u.processes.count) of its processes did not quit. Forcing them can lose work.") }
+        } message: { u in
+            Text("\(u.processes.count) of its processes did not quit. Forcing them can lose work.")
+        }
     }
 }

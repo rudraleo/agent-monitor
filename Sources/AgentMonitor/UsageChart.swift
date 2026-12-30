@@ -24,10 +24,15 @@ struct ChartPointer: View {
                 ZStack(alignment: .topLeading) {
                     Color.clear
                     if let pointer, let date = proxy.value(atX: pointer, as: Date.self), let r = reading(date),
-                       let a = proxy.position(forX: r.from), let b = proxy.position(forX: r.to) {
+                        let a = proxy.position(forX: r.from), let b = proxy.position(forX: r.to)
+                    {
                         Color.primary.opacity(b - a > 1 ? 0.08 : 0.4).frame(width: max(1, b - a), height: frame.height).offset(x: a)
                         table(r)
-                            .onGeometryChange(for: CGSize.self) { $0.size } action: { tip = $0 }
+                            .onGeometryChange(for: CGSize.self) {
+                                $0.size
+                            } action: {
+                                tip = $0
+                            }
                             .offset(x: b + 8 + tip.width <= frame.width ? b + 8 : max(0, a - 8 - tip.width), y: 4)
                             .allowsHitTesting(false)
                     }
@@ -106,7 +111,9 @@ struct UsageChartPanel: View {
     }
 
     private var legend: [(slot: Int, name: String, value: Double)] {
-        Dictionary(grouping: points) { slot($0.series) }.sorted { $0.key < $1.key }.map { s, ps in (s, name(s, ps), ps.reduce(0) { $0 + $1.value }) }
+        Dictionary(grouping: points) { slot($0.series) }.sorted { $0.key < $1.key }.map { s, ps in
+            (s, name(s, ps), ps.reduce(0) { $0 + $1.value })
+        }
     }
 
     private func middle(_ i: DateInterval) -> Date { i.start.addingTimeInterval(i.duration / 2) }
@@ -114,14 +121,21 @@ struct UsageChartPanel: View {
     private func tick(_ d: DateInterval) -> String {
         if bucket < 3600 { return d.start.formatted(date: .omitted, time: .shortened) }
         if bucket < 86400 { return d.start.formatted(.dateTime.hour()) }
-        return d.start.formatted(from != .distantPast && from > .now.addingTimeInterval(-8 * 86400) ? .dateTime.weekday().day() : .dateTime.day().month())
+        return d.start.formatted(
+            from != .distantPast && from > .now.addingTimeInterval(-8 * 86400) ? .dateTime.weekday().day() : .dateTime.day().month())
     }
 
     private func reading(_ d: DateInterval, _ blocks: [Block]) -> ChartReading {
-        let title = bucket >= 86400 ? d.start.formatted(.dateTime.weekday(.wide).day().month())
+        let title =
+            bucket >= 86400
+            ? d.start.formatted(.dateTime.weekday(.wide).day().month())
             : "\(d.start.formatted(.dateTime.weekday().hour().minute())) – \(d.end.formatted(date: .omitted, time: .shortened))"
-        var rows = blocks.sorted { $0.slot > $1.slot }.map { ChartReading.Row(name: $0.name, value: label($0.to - $0.from), tint: Palette.color(slot: $0.slot)) }
-        if rows.count != 1 { rows.append(.init(name: rows.isEmpty ? "No usage" : "Total", value: label(blocks.map(\.to).max() ?? 0), tint: nil)) }
+        var rows = blocks.sorted { $0.slot > $1.slot }.map {
+            ChartReading.Row(name: $0.name, value: label($0.to - $0.from), tint: Palette.color(slot: $0.slot))
+        }
+        if rows.count != 1 {
+            rows.append(.init(name: rows.isEmpty ? "No usage" : "Total", value: label(blocks.map(\.to).max() ?? 0), tint: nil))
+        }
         return ChartReading(from: d.start, to: d.end, title: title, rows: rows)
     }
 
@@ -136,7 +150,8 @@ struct UsageChartPanel: View {
         } content: {
             let columns = columns
             if columns.isEmpty {
-                ContentUnavailableView("No usage in this range", systemImage: "chart.bar").frame(maxWidth: .infinity, minHeight: 200, maxHeight: fills ? .infinity : 200)
+                ContentUnavailableView("No usage in this range", systemImage: "chart.bar").frame(
+                    maxWidth: .infinity, minHeight: 200, maxHeight: fills ? .infinity : 200)
             } else {
                 let blocks = blocks(columns)
                 let top = Axis.top(blocks.map(\.to).max() ?? 1)
@@ -148,13 +163,18 @@ struct UsageChartPanel: View {
                     Text(axisTitle).font(.caption).foregroundStyle(.secondary)
                     Chart {
                         ForEach(blocks) { b in
-                            BarMark(x: .value("Time", middle(columns[b.column])), yStart: .value("From", b.from), yEnd: .value(metric.rawValue, b.to), width: bar)
-                                .foregroundStyle(Palette.color(slot: b.slot))
+                            BarMark(
+                                x: .value("Time", middle(columns[b.column])), yStart: .value("From", b.from),
+                                yEnd: .value(metric.rawValue, b.to), width: bar
+                            )
+                            .foregroundStyle(Palette.color(slot: b.slot))
                         }
                         // A thin gap between touching blocks, unless a block is too small to spare it.
                         ForEach(blocks.filter { $0.from > 0 && $0.to - $0.from > top * 0.02 }) { b in
-                            RectangleMark(x: .value("Time", middle(columns[b.column])), y: .value("Gap", b.from), width: bar, height: .fixed(2))
-                                .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+                            RectangleMark(
+                                x: .value("Time", middle(columns[b.column])), y: .value("Gap", b.from), width: bar, height: .fixed(2)
+                            )
+                            .foregroundStyle(Color(nsColor: .windowBackgroundColor))
                         }
                     }
                     .chartXScale(domain: columns[0].start...columns[columns.count - 1].end)
@@ -170,7 +190,13 @@ struct UsageChartPanel: View {
                     .chartYAxis {
                         AxisMarks { v in
                             AxisGridLine().foregroundStyle(Palette.gridline)
-                            AxisValueLabel { if let d = v.as(Double.self) { Text(metric == .cost ? d.formatted(.currency(code: "USD").precision(.fractionLength(top < 10 ? 2 : 0))) : label(d)) } }
+                            AxisValueLabel {
+                                if let d = v.as(Double.self) {
+                                    Text(
+                                        metric == .cost
+                                            ? d.formatted(.currency(code: "USD").precision(.fractionLength(top < 10 ? 2 : 0))) : label(d))
+                                }
+                            }
                         }
                     }
                     .chartOverlay { proxy in
@@ -178,7 +204,11 @@ struct UsageChartPanel: View {
                             Axis.index(of: date, in: columns).map { i in reading(columns[i], blocks.filter { $0.column == i }) }
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.width
+                    } action: {
+                        width = $0
+                    }
                 }
                 .frame(minHeight: fills ? 150 : 220, maxHeight: fills ? .infinity : 220)
                 .zIndex(1)

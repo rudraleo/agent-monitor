@@ -50,13 +50,16 @@ public struct SourceBuild: Sendable {
     public static func reopen(_ new: URL, at running: URL, after pid: Int32, open: String = "/usr/bin/open") throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", """
+        p.arguments = [
+            "-c",
+            """
             i=0; while kill -0 "$1" 2>/dev/null; do i=$((i+1)); [ $i -gt 150 ] && exit 1; sleep 0.2; done
             if [ "$2" != "$3" ]; then
               rm -rf "$3.new" && ditto "$2" "$3.new" && rm -rf "$3" && mv "$3.new" "$3" || exit 1
             fi
             "$4" "$3"
-            """, "sh", String(pid), new.standardizedFileURL.path, running.standardizedFileURL.path, open]
+            """, "sh", String(pid), new.standardizedFileURL.path, running.standardizedFileURL.path, open,
+        ]
         try p.run()
     }
 }

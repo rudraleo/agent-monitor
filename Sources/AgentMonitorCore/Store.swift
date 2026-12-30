@@ -44,7 +44,9 @@ public final class Store: @unchecked Sendable {
 
     /// Opens the app's history for reading only, for the command line and for agents.
     public init(reading url: URL) throws {
-        guard FileManager.default.fileExists(atPath: url.path) else { throw ToolError("There is no history yet. Open Agent Monitor once first.") }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw ToolError("There is no history yet. Open Agent Monitor once first.")
+        }
         var config = Configuration()
         config.readonly = true
         config.busyMode = .timeout(5)
@@ -64,7 +66,9 @@ public final class Store: @unchecked Sendable {
             sideFiles = q
             pool = try open()
         }
-        guard try pool.read(Self.migrator.hasCompletedMigrations) else { throw ToolError("The history is from another version. Open Agent Monitor once to update it.") }
+        guard try pool.read(Self.migrator.hasCompletedMigrations) else {
+            throw ToolError("The history is from another version. Open Agent Monitor once to update it.")
+        }
         archive = try Archive(url: url.deletingLastPathComponent().appendingPathComponent("conversations.sqlite"), readonly: true)
     }
 
@@ -131,7 +135,9 @@ public final class Store: @unchecked Sendable {
         m.registerMigration("v3") { db in
             // How a session was signed in from `since` until its next row.
             try db.execute(
-                sql: "CREATE TABLE billing(session TEXT NOT NULL, since REAL NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(session, since)) WITHOUT ROWID")
+                sql:
+                    "CREATE TABLE billing(session TEXT NOT NULL, since REAL NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(session, since)) WITHOUT ROWID"
+            )
         }
         m.registerMigration("v4") { db in
             // `kept` is 1 once an event's full text has been dealt with by the archive.
@@ -175,7 +181,9 @@ public final class Store: @unchecked Sendable {
                     """)
             var done: Set<String> = []
             for p in prompts {
-                let session: String = p["session"], path: String = p["path"], title = Parse.claudeTitle(p["preview"])
+                let session: String = p["session"]
+                let path: String = p["path"]
+                let title = Parse.claudeTitle(p["preview"])
                 guard !title.isEmpty, done.insert(session).inserted else { continue }
                 try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [Writer.clip(title, 200), session])
                 // The next read of the file saves the title from here.
@@ -191,7 +199,8 @@ public final class Store: @unchecked Sendable {
         }
         m.registerMigration("v9") { db in
             // Grok Build sessions had no folder. It is in the path of their file.
-            let rows = try Row.fetchAll(db, sql: "SELECT id, native_id FROM sessions WHERE client = 'grokDesktop' AND cwd = '' AND machine = ''")
+            let rows = try Row.fetchAll(
+                db, sql: "SELECT id, native_id FROM sessions WHERE client = 'grokDesktop' AND cwd = '' AND machine = ''")
             for r in rows {
                 let session: String = r["id"]
                 guard let path = try String.fetchOne(db, sql: "SELECT path FROM events WHERE session = ? LIMIT 1", arguments: [session]),
@@ -202,54 +211,73 @@ public final class Store: @unchecked Sendable {
         }
         m.registerMigration("v10") { db in
             // The latest report of each plan limit, one row for each window.
-            try db.execute(sql: "CREATE TABLE limits(client TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, used REAL NOT NULL, resets REAL NOT NULL, ts REAL NOT NULL, PRIMARY KEY(client, name, minutes)) WITHOUT ROWID")
+            try db.execute(
+                sql:
+                    "CREATE TABLE limits(client TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, used REAL NOT NULL, resets REAL NOT NULL, ts REAL NOT NULL, PRIMARY KEY(client, name, minutes)) WITHOUT ROWID"
+            )
         }
         m.registerMigration("v11") { db in
             // Text read before secrets were hidden.
             var last: Int64 = 0
             while true {
-                let rows = try Row.fetchAll(db, sql: "SELECT id, title, preview, result FROM events WHERE id > ? ORDER BY id LIMIT 2000", arguments: [last])
+                let rows = try Row.fetchAll(
+                    db, sql: "SELECT id, title, preview, result FROM events WHERE id > ? ORDER BY id LIMIT 2000", arguments: [last])
                 guard let end = rows.last else { break }
                 last = end["id"]
                 for r in rows {
-                    let old: [String] = [r["title"], r["preview"], r["result"]], new = old.map(Redact.text)
-                    if new != old { try db.execute(sql: "UPDATE events SET title = ?, preview = ?, result = ? WHERE id = ?", arguments: [new[0], new[1], new[2], r["id"] as Int64]) }
+                    let old: [String] = [r["title"], r["preview"], r["result"]]
+                    let new = old.map(Redact.text)
+                    if new != old {
+                        try db.execute(
+                            sql: "UPDATE events SET title = ?, preview = ?, result = ? WHERE id = ?",
+                            arguments: [new[0], new[1], new[2], r["id"] as Int64])
+                    }
                 }
             }
             for r in try Row.fetchAll(db, sql: "SELECT id, title FROM sessions") {
-                let old: String = r["title"], new = Redact.text(old)
+                let old: String = r["title"]
+                let new = Redact.text(old)
                 if new != old { try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [new, r["id"] as String]) }
             }
         }
         m.registerMigration("v12") { db in
             // Calls a fork copied, which were missed when the original's start had moved.
-            try db.execute(sql: """
-                CREATE INDEX events_copies ON events(call_id) WHERE kind = 'tool';
-                UPDATE events SET copied = 1 WHERE kind = 'tool' AND copied = 0 AND length(call_id) >= 16 AND EXISTS(
-                  SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool
-                    AND o.session != events.session AND o.copied = 0 AND o.id < events.id);
-                UPDATE events SET copied = 0 WHERE kind = 'tool' AND copied = 1 AND length(call_id) >= 16
-                  AND id = (SELECT MIN(o.id) FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool)
-                  AND NOT EXISTS(SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool AND o.copied = 0);
-                ALTER TABLE usage ADD COLUMN write1h INTEGER NOT NULL DEFAULT 0;
-                """)
+            try db.execute(
+                sql: """
+                    CREATE INDEX events_copies ON events(call_id) WHERE kind = 'tool';
+                    UPDATE events SET copied = 1 WHERE kind = 'tool' AND copied = 0 AND length(call_id) >= 16 AND EXISTS(
+                      SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool
+                        AND o.session != events.session AND o.copied = 0 AND o.id < events.id);
+                    UPDATE events SET copied = 0 WHERE kind = 'tool' AND copied = 1 AND length(call_id) >= 16
+                      AND id = (SELECT MIN(o.id) FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool)
+                      AND NOT EXISTS(SELECT 1 FROM events o WHERE o.kind = 'tool' AND o.call_id = events.call_id AND o.tool = events.tool AND o.copied = 0);
+                    ALTER TABLE usage ADD COLUMN write1h INTEGER NOT NULL DEFAULT 0;
+                    """)
             for r in try Row.fetchAll(db, sql: "SELECT id, title, body FROM alerts") {
-                let old: [String] = [r["title"], r["body"]], new = old.map(Redact.text)
-                if new != old { try db.execute(sql: "UPDATE alerts SET title = ?, body = ? WHERE id = ?", arguments: [new[0], new[1], r["id"] as Int64]) }
+                let old: [String] = [r["title"], r["body"]]
+                let new = old.map(Redact.text)
+                if new != old {
+                    try db.execute(
+                        sql: "UPDATE alerts SET title = ?, body = ? WHERE id = ?", arguments: [new[0], new[1], r["id"] as Int64])
+                }
             }
             // Sessions used to belong to the folder they were in last.
             for path in try String.fetchAll(db, sql: "SELECT path FROM files WHERE path LIKE '%.jsonl'") {
                 let id = "claudeCode:" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-                guard let cwd = try String.fetchOne(db, sql: "SELECT cwd FROM sessions WHERE id = ?", arguments: [id]), let p = ClaudeAdapter.project(cwd, file: path), p != cwd else { continue }
+                guard let cwd = try String.fetchOne(db, sql: "SELECT cwd FROM sessions WHERE id = ?", arguments: [id]),
+                    let p = ClaudeAdapter.project(cwd, file: path), p != cwd
+                else { continue }
                 try db.execute(sql: "UPDATE sessions SET cwd = ? WHERE id = ?", arguments: [p, id])
             }
         }
         m.registerMigration("v13") { db in
             // The title Claude Code made used to replace the one the person chose.
             for r in try Row.fetchAll(db, sql: "SELECT path, state FROM files WHERE path LIKE '%.jsonl'") {
-                let path: String = r["path"], id = "claudeCode:" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+                let path: String = r["path"]
+                let id = "claudeCode:" + ((path as NSString).lastPathComponent as NSString).deletingPathExtension
                 guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?)", arguments: [id]) == true,
-                    let title = ClaudeAdapter.chosenTitle(in: path), var state = try? JSONDecoder().decode(FileState.self, from: r["state"] as Data)
+                    let title = ClaudeAdapter.chosenTitle(in: path),
+                    var state = try? JSONDecoder().decode(FileState.self, from: r["state"] as Data)
                 else { continue }
                 (state.title, state.titleIsGenerated, state.titleIsChosen) = (title, true, true)
                 try db.execute(sql: "UPDATE files SET state = ? WHERE path = ?", arguments: [try JSONEncoder().encode(state), path])
@@ -263,21 +291,22 @@ public final class Store: @unchecked Sendable {
         m.registerMigration("v15") { db in
             // `next` in `backlog` is how far down looking for risky calls has got.
             // `deleted` says until when a session's history was deleted, and `gone` which requests and calls went with it.
-            try db.execute(sql: """
-                ALTER TABLE usage ADD COLUMN skill TEXT NOT NULL DEFAULT '';
-                ALTER TABLE usage ADD COLUMN server TEXT NOT NULL DEFAULT '';
-                ALTER TABLE events ADD COLUMN risk TEXT NOT NULL DEFAULT '';
-                ALTER TABLE events ADD COLUMN risk_what TEXT NOT NULL DEFAULT '';
-                CREATE INDEX events_risk ON events(ts) WHERE risk != '';
-                CREATE INDEX events_prompts ON events(session, ts) WHERE kind = 'prompt';
-                CREATE TABLE pulls(session TEXT NOT NULL, url TEXT NOT NULL, name TEXT NOT NULL, ts REAL NOT NULL, path TEXT NOT NULL, PRIMARY KEY(session, url)) WITHOUT ROWID;
-                CREATE TABLE marks(session TEXT PRIMARY KEY, pinned INTEGER NOT NULL, tags TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
-                CREATE TABLE deleted(session TEXT PRIMARY KEY, until REAL NOT NULL) WITHOUT ROWID;
-                CREATE TABLE gone(id TEXT PRIMARY KEY) WITHOUT ROWID;
-                CREATE TABLE backlog(name TEXT PRIMARY KEY, next INTEGER NOT NULL) WITHOUT ROWID;
-                INSERT INTO backlog SELECT 'risk', m FROM (SELECT MAX(id) m FROM events) WHERE m IS NOT NULL;
-                INSERT OR IGNORE INTO again SELECT path FROM files WHERE path LIKE '%.jsonl';
-                """)
+            try db.execute(
+                sql: """
+                    ALTER TABLE usage ADD COLUMN skill TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE usage ADD COLUMN server TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE events ADD COLUMN risk TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE events ADD COLUMN risk_what TEXT NOT NULL DEFAULT '';
+                    CREATE INDEX events_risk ON events(ts) WHERE risk != '';
+                    CREATE INDEX events_prompts ON events(session, ts) WHERE kind = 'prompt';
+                    CREATE TABLE pulls(session TEXT NOT NULL, url TEXT NOT NULL, name TEXT NOT NULL, ts REAL NOT NULL, path TEXT NOT NULL, PRIMARY KEY(session, url)) WITHOUT ROWID;
+                    CREATE TABLE marks(session TEXT PRIMARY KEY, pinned INTEGER NOT NULL, tags TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
+                    CREATE TABLE deleted(session TEXT PRIMARY KEY, until REAL NOT NULL) WITHOUT ROWID;
+                    CREATE TABLE gone(id TEXT PRIMARY KEY) WITHOUT ROWID;
+                    CREATE TABLE backlog(name TEXT PRIMARY KEY, next INTEGER NOT NULL) WITHOUT ROWID;
+                    INSERT INTO backlog SELECT 'risk', m FROM (SELECT MAX(id) m FROM events) WHERE m IS NOT NULL;
+                    INSERT OR IGNORE INTO again SELECT path FROM files WHERE path LIKE '%.jsonl';
+                    """)
         }
         return m
     }
@@ -287,7 +316,8 @@ public final class Store: @unchecked Sendable {
     /// Returns true if this changed what is known about the session.
     func saveBilling(session: String, kind: Billing, processStarted: Date, now: Date) throws -> Bool {
         try pool.write { db in
-            let last = try Row.fetchOne(db, sql: "SELECT since, kind FROM billing WHERE session = ? ORDER BY since DESC LIMIT 1", arguments: [session])
+            let last = try Row.fetchOne(
+                db, sql: "SELECT since, kind FROM billing WHERE session = ? ORDER BY since DESC LIMIT 1", arguments: [session])
             if let last, last["kind"] == kind.rawValue { return false }
             // A session resumed by a new process changes when that process began;
             // one already seen in this process changed its sign-in just now.
@@ -303,18 +333,24 @@ public final class Store: @unchecked Sendable {
         try pool.read { db in
             var out = BillingSplit()
             let rows = try Row.fetchAll(
-                db, sql: """
+                db,
+                sql: """
                     SELECT COALESCE(
                       (SELECT b.kind FROM billing b WHERE b.session = u.session AND b.since <= u.ts ORDER BY b.since DESC LIMIT 1),
                       CASE WHEN u.client = 'claudeCode' AND u.ts >= ? THEN 'assumed' ELSE 'unknown' END) k, SUM(u.cost) c
                     FROM usage u WHERE u.ts >= ?\(project.isEmpty ? "" : " AND u.session IN (SELECT id FROM sessions WHERE cwd = ?)")\(client == nil ? "" : " AND u.client = ?") GROUP BY k
-                    """, arguments: StatementArguments([planSince?.timeIntervalSince1970 ?? .greatestFiniteMagnitude, since.timeIntervalSince1970] as [any DatabaseValueConvertible])
+                    """,
+                arguments: StatementArguments(
+                    [planSince?.timeIntervalSince1970 ?? .greatestFiniteMagnitude, since.timeIntervalSince1970]
+                        as [any DatabaseValueConvertible])
                     + StatementArguments((project.isEmpty ? [] : [project]) + (client.map { [$0.rawValue] } ?? [])))
             for r in rows {
                 let cost: Double = r["c"] ?? 0
                 switch r["k"] as String {
                 case "subscription": out.subscription += cost
-                case "assumed": out.subscription += cost; out.assumed += cost
+                case "assumed":
+                    out.subscription += cost
+                    out.assumed += cost
                 case "api": out.api += cost
                 default: out.unknown += cost
                 }
@@ -339,7 +375,9 @@ public final class Store: @unchecked Sendable {
         try pool.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM alerts ORDER BY ts DESC LIMIT ?", arguments: [limit]).compactMap { r in
                 AlertKind(rawValue: r["kind"]).map {
-                    var a = FiredAlert(ts: Date(timeIntervalSince1970: r["ts"]), kind: $0, key: r["key"], session: r["session"], title: r["title"], body: r["body"])
+                    var a = FiredAlert(
+                        ts: Date(timeIntervalSince1970: r["ts"]), kind: $0, key: r["key"], session: r["session"], title: r["title"],
+                        body: r["body"])
                     a.row = r["id"]
                     a.seen = r["seen"]
                     return a
@@ -354,21 +392,27 @@ public final class Store: @unchecked Sendable {
 
     /// Marks one alert as seen, or every one when `row` is nil.
     public func markSeen(row: Int64? = nil) throws {
-        try pool.write { try $0.execute(sql: "UPDATE alerts SET seen = 1 WHERE seen = 0 AND (? IS NULL OR id = ?)", arguments: [row, row]) }
+        try pool.write {
+            try $0.execute(sql: "UPDATE alerts SET seen = 1 WHERE seen = 0 AND (? IS NULL OR id = ?)", arguments: [row, row])
+        }
     }
 
     /// A question that has been answered needs no more attention.
     public func markAnswered(session: String) throws {
-        try pool.write { try $0.execute(sql: "UPDATE alerts SET seen = 1 WHERE seen = 0 AND kind = 'needsYou' AND session = ?", arguments: [session]) }
+        try pool.write {
+            try $0.execute(sql: "UPDATE alerts SET seen = 1 WHERE seen = 0 AND kind = 'needsYou' AND session = ?", arguments: [session])
+        }
     }
 
     /// Failed tool calls and API errors per session, without a fork's copied history.
     public func failures(since: Date) throws -> [String: Int] {
         try pool.read {
-            let rows = try Row.fetchAll($0, sql: """
-                SELECT session, COUNT(*) n FROM events
-                WHERE ts >= ? AND copied = 0 AND (kind = 'error' OR (kind = 'tool' AND status = 'error')) GROUP BY session
-                """, arguments: [since.timeIntervalSince1970])
+            let rows = try Row.fetchAll(
+                $0,
+                sql: """
+                    SELECT session, COUNT(*) n FROM events
+                    WHERE ts >= ? AND copied = 0 AND (kind = 'error' OR (kind = 'tool' AND status = 'error')) GROUP BY session
+                    """, arguments: [since.timeIntervalSince1970])
             return Dictionary(uniqueKeysWithValues: rows.map { ($0["session"], $0["n"]) })
         }
     }
@@ -377,7 +421,9 @@ public final class Store: @unchecked Sendable {
     public func lastFired() throws -> [String: Date] {
         try pool.read { db in
             let rows = try Row.fetchAll(
-                db, sql: "SELECT kind || ':' || key id, MAX(ts) t FROM alerts WHERE ts > ? OR kind IN (\(AlertKind.allCases.filter { $0.cooldown == .infinity }.map { "'\($0.rawValue)'" }.joined(separator: ","))) GROUP BY kind, key",
+                db,
+                sql:
+                    "SELECT kind || ':' || key id, MAX(ts) t FROM alerts WHERE ts > ? OR kind IN (\(AlertKind.allCases.filter { $0.cooldown == .infinity }.map { "'\($0.rawValue)'" }.joined(separator: ","))) GROUP BY kind, key",
                 arguments: [Date().timeIntervalSince1970 - 86400])
             return Dictionary(uniqueKeysWithValues: rows.map { ($0["id"], Date(timeIntervalSince1970: $0["t"])) })
         }
@@ -386,7 +432,8 @@ public final class Store: @unchecked Sendable {
     /// The typical size at which each agent compacts, once seen in three sessions.
     private static func compactionPoints(_ db: Database) throws -> [AgentClient: Int] {
         let rows = try Row.fetchAll(
-            db, sql: """
+            db,
+            sql: """
                 SELECT client, json_extract(CAST(context AS TEXT), '$.lastCompactionAt') at
                 FROM sessions WHERE at > 0 ORDER BY at
                 """)
@@ -487,14 +534,17 @@ public final class Store: @unchecked Sendable {
     /// The ids of each session's subagents.
     public func subagentIDs() throws -> [String: Set<String>] {
         try pool.read { db in
-            try Row.fetchAll(db, sql: "SELECT session, id FROM agents").reduce(into: [:]) { $0[$1["session"] as String, default: []].insert($1["id"]) }
+            try Row.fetchAll(db, sql: "SELECT session, id FROM agents").reduce(into: [:]) {
+                $0[$1["session"] as String, default: []].insert($1["id"])
+            }
         }
     }
 
     /// How many subagents of each session wrote something since `date`.
     public func activeSubagents(since date: Date) throws -> [String: Int] {
         try pool.read {
-            let rows = try Row.fetchAll($0, sql: "SELECT session, COUNT(*) n FROM agents WHERE last >= ? GROUP BY session", arguments: [date.timeIntervalSince1970])
+            let rows = try Row.fetchAll(
+                $0, sql: "SELECT session, COUNT(*) n FROM agents WHERE last >= ? GROUP BY session", arguments: [date.timeIntervalSince1970])
             return Dictionary(uniqueKeysWithValues: rows.map { ($0["session"], $0["n"]) })
         }
     }
@@ -518,10 +568,21 @@ public final class Store: @unchecked Sendable {
     public func events(_ f: EventFilter) throws -> [EventRow] {
         var clauses = ["1"]
         var args: [DatabaseValueConvertible] = []
-        if let s = f.session { clauses.append("e.session = ?"); args.append(s) } else { clauses.append("e.copied = 0") }
+        if let s = f.session {
+            clauses.append("e.session = ?")
+            args.append(s)
+        } else {
+            clauses.append("e.copied = 0")
+        }
         if f.ownOnly { clauses.append("e.copied = 0") }
-        if let a = f.agent { clauses.append("e.agent = ?"); args.append(a) }
-        if let t = f.tool { clauses.append("e.kind = 'tool' AND e.tool = ?"); args.append(t) }
+        if let a = f.agent {
+            clauses.append("e.agent = ?")
+            args.append(a)
+        }
+        if let t = f.tool {
+            clauses.append("e.kind = 'tool' AND e.tool = ?")
+            args.append(t)
+        }
         if !f.kinds.isEmpty {
             clauses.append("e.kind IN (\(f.kinds.map { _ in "?" }.joined(separator: ",")))")
             args += f.kinds.map(\.rawValue)
@@ -530,7 +591,8 @@ public final class Store: @unchecked Sendable {
         let hits = f.search.isEmpty ? nil : fullTextHits(f.search)
         if !f.search.isEmpty {
             clauses.append(
-                "(instr(lower(e.title), ?) OR instr(lower(e.preview), ?) OR instr(lower(e.result), ?) OR instr(lower(e.tool), ?)\(hits == nil ? "" : " OR e.id IN hit"))")
+                "(instr(lower(e.title), ?) OR instr(lower(e.preview), ?) OR instr(lower(e.result), ?) OR instr(lower(e.tool), ?)\(hits == nil ? "" : " OR e.id IN hit"))"
+            )
             args += Array(repeating: f.search.lowercased(), count: 4)
         }
         if let hits { args.insert(hits.argument, at: 0) }
@@ -547,7 +609,9 @@ public final class Store: @unchecked Sendable {
         // Where the shortened text doesn't show the match, show the part that does.
         for i in rows.indices {
             let e = rows[i]
-            if ![e.title, e.preview, e.result, e.tool].contains(where: { $0.lowercased().contains(f.search.lowercased()) }) { rows[i].excerpt = excerpt(e, around: f.search) }
+            if ![e.title, e.preview, e.result, e.tool].contains(where: { $0.lowercased().contains(f.search.lowercased()) }) {
+                rows[i].excerpt = excerpt(e, around: f.search)
+            }
         }
         return rows
     }
@@ -570,7 +634,8 @@ public final class Store: @unchecked Sendable {
         let t = date.timeIntervalSince1970
         return try pool.read {
             try Bool.fetchOne(
-                $0, sql: """
+                $0,
+                sql: """
                     SELECT EXISTS(SELECT 1 FROM events WHERE session = ? AND ts > ? AND kind != 'hook'
                       AND ts + COALESCE(duration_ms, 0) / 1000.0 > ?)
                     """, arguments: [session, t - 86400, t]) ?? false
@@ -581,7 +646,8 @@ public final class Store: @unchecked Sendable {
     public func unansweredCall(session: String) throws -> String? {
         try pool.read {
             try Row.fetchOne(
-                $0, sql: "SELECT tool, title FROM events WHERE session = ? AND kind = 'tool' AND status = 'running' ORDER BY ts DESC LIMIT 1",
+                $0,
+                sql: "SELECT tool, title FROM events WHERE session = ? AND kind = 'tool' AND status = 'running' ORDER BY ts DESC LIMIT 1",
                 arguments: [session]
             ).map { "\(ToolName.short($0["tool"])): \($0["title"] as String)" }
         }
@@ -610,21 +676,29 @@ public final class Store: @unchecked Sendable {
 
     public func models() throws -> [ModelUse] {
         try pool.read {
-            try Row.fetchAll($0, sql: "SELECT model, COUNT(*) FILTER (WHERE agent != '\(Unlogged.agent)') n, MAX(ts) t FROM usage GROUP BY model").map {
+            try Row.fetchAll(
+                $0, sql: "SELECT model, COUNT(*) FILTER (WHERE agent != '\(Unlogged.agent)') n, MAX(ts) t FROM usage GROUP BY model"
+            ).map {
                 ModelUse(model: $0["model"], requests: $0["n"], last: Date(timeIntervalSince1970: $0["t"]))
             }
         }
     }
 
-    public enum Grouping: String, CaseIterable, Sendable { case model = "Model", project = "Project", branch = "Branch", client = "Agent" }
+    public enum Grouping: String, CaseIterable, Sendable {
+        case model = "Model"
+        case project = "Project"
+        case branch = "Branch"
+        case client = "Agent"
+    }
 
     public func usage(since: Date, by g: Grouping) throws -> [UsageGroup] {
-        let key = switch g {
-        case .model: "u.model"
-        case .project: "s.cwd"
-        case .branch: "s.cwd || char(10) || s.branch"
-        case .client: "u.client"
-        }
+        let key =
+            switch g {
+            case .model: "u.model"
+            case .project: "s.cwd"
+            case .branch: "s.cwd || char(10) || s.branch"
+            case .client: "u.client"
+            }
         return try pool.read { db in
             let rows = try Row.fetchAll(
                 db,
@@ -634,13 +708,17 @@ public final class Store: @unchecked Sendable {
                     FROM usage u JOIN sessions s ON s.id = u.session WHERE u.ts >= ?
                     GROUP BY k ORDER BY c DESC, o DESC
                     """, arguments: [since.timeIntervalSince1970])
-            let folders = Dictionary(grouping: g == .branch ? Set(rows.map { ($0["k"] as String).components(separatedBy: "\n")[0] }) : []) { ($0 as NSString).lastPathComponent }
+            let folders = Dictionary(grouping: g == .branch ? Set(rows.map { ($0["k"] as String).components(separatedBy: "\n")[0] }) : []) {
+                ($0 as NSString).lastPathComponent
+            }
             return rows.map {
                 var name: String = $0["k"]
                 if g == .project { name = name.isEmpty ? "Unknown project" : (name as NSString).abbreviatingWithTildeInPath }
                 if g == .branch {
-                    let p = name.components(separatedBy: "\n"), branch = p.count > 1 && !p[1].isEmpty ? p[1] : "no branch"
-                    name = "\(p[0].isEmpty ? "Unknown project" : folders[(p[0] as NSString).lastPathComponent]?.count == 1 ? (p[0] as NSString).lastPathComponent : (p[0] as NSString).abbreviatingWithTildeInPath): \(branch)"
+                    let p = name.components(separatedBy: "\n")
+                    let branch = p.count > 1 && !p[1].isEmpty ? p[1] : "no branch"
+                    name =
+                        "\(p[0].isEmpty ? "Unknown project" : folders[(p[0] as NSString).lastPathComponent]?.count == 1 ? (p[0] as NSString).lastPathComponent : (p[0] as NSString).abbreviatingWithTildeInPath): \(branch)"
                 }
                 if g == .client { name = AgentClient(rawValue: name)?.name ?? name }
                 return UsageGroup(
@@ -650,18 +728,26 @@ public final class Store: @unchecked Sendable {
         }
     }
 
-    public enum UsageMetric: String, CaseIterable, Sendable { case cost = "Cost", output = "Output tokens", total = "All tokens" }
+    public enum UsageMetric: String, CaseIterable, Sendable {
+        case cost = "Cost"
+        case output = "Output tokens"
+        case total = "All tokens"
+    }
 
     public func usageSeries(since: Date, bucket: TimeInterval, metric: UsageMetric) throws -> [UsagePoint] {
-        let value = switch metric {
-        case .cost: "SUM(cost)"
-        case .output: "SUM(output)"
-        case .total: "SUM(input + cache_write + cache_read + output)"
-        }
+        let value =
+            switch metric {
+            case .cost: "SUM(cost)"
+            case .output: "SUM(output)"
+            case .total: "SUM(input + cache_write + cache_read + output)"
+            }
         // Buckets align to local time so a daily bar is a local day.
         let shift = Double(TimeZone.current.secondsFromGMT())
         // A day's length changes with the clocks, so days are left to the calendar.
-        let start = bucket >= 86400 ? "CAST(strftime('%s', ts, 'unixepoch', 'localtime', 'start of day', 'utc') AS REAL) + 0 * (? + ? + ? + ?)" : "CAST((ts + ?) / ? AS INTEGER) * ? - ?"
+        let start =
+            bucket >= 86400
+            ? "CAST(strftime('%s', ts, 'unixepoch', 'localtime', 'start of day', 'utc') AS REAL) + 0 * (? + ? + ? + ?)"
+            : "CAST((ts + ?) / ? AS INTEGER) * ? - ?"
         return try pool.read { db in
             try Row.fetchAll(
                 db,
@@ -704,13 +790,16 @@ public final class Store: @unchecked Sendable {
                 db, sql: "SELECT SUM(cost) c, SUM(input + cache_write + cache_read + output) t, SUM(output) o FROM usage WHERE ts >= ?",
                 arguments: [s])
             {
-                t.cost = r["c"] ?? 0; t.tokens = r["t"] ?? 0; t.output = r["o"] ?? 0
+                t.cost = r["c"] ?? 0
+                t.tokens = r["t"] ?? 0
+                t.output = r["o"] ?? 0
             }
             if let r = try Row.fetchOne(
                 db, sql: "SELECT COUNT(*) n, SUM(status = 'error') e FROM events WHERE kind = 'tool' AND copied = 0 AND ts >= ?",
                 arguments: [s])
             {
-                t.toolCalls = r["n"]; t.toolErrors = r["e"] ?? 0
+                t.toolCalls = r["n"]
+                t.toolErrors = r["e"] ?? 0
             }
             return t
         }

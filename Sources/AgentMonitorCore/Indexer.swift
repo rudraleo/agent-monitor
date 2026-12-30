@@ -24,10 +24,13 @@ public final class Indexer: @unchecked Sendable {
     private var known: [String: (offset: Int64, state: FileState)] = [:]
 
     public convenience init(store: Store) {
-        self.init(store: store, adapters: [
-            ClaudeAdapter(), GrokAdapter(), AntigravityAdapter(), CodexAdapter(), CursorAdapter(), GeminiAdapter(), CopilotAdapter(), ClineAdapter(), OpenCodeAdapter(),
-            AiderAdapter(folders: { (try? store.projects()) ?? [] }),
-        ], rescan: 10)
+        self.init(
+            store: store,
+            adapters: [
+                ClaudeAdapter(), GrokAdapter(), AntigravityAdapter(), CodexAdapter(), CursorAdapter(), GeminiAdapter(), CopilotAdapter(),
+                ClineAdapter(), OpenCodeAdapter(),
+                AiderAdapter(folders: { (try? store.projects()) ?? [] }),
+            ], rescan: 10)
     }
 
     init(store: Store, adapters: [any TranscriptAdapter], rescan: Double = 0) {
@@ -65,7 +68,10 @@ public final class Indexer: @unchecked Sendable {
             sources = adapters.flatMap { a in a.discover().map { ($0, a) } }
         }
         for (f, adapter) in sources {
-            if let r = adapter.revision(f) { work.append((f, adapter, r, 0)); continue }
+            if let r = adapter.revision(f) {
+                work.append((f, adapter, r, 0))
+                continue
+            }
             var st = stat()
             guard stat(f.path, &st) == 0 else { continue }
             // Claude Code links a subagent's file into the fork of its session. The link is newer than the file.
@@ -119,12 +125,18 @@ public final class Indexer: @unchecked Sendable {
                 progress.bytesLeft = max(0, progress.bytesLeft - bytes)
                 spent += Int(bytes)
                 onProgress?(progress)
-                if spent >= budget { try fill(read); return progress }
+                if spent >= budget {
+                    try fill(read)
+                    return progress
+                }
             }
             progress.filesLeft -= 1
         }
         try fill(read)
-        if !filled { try store.pool.write { try Unlogged.fillAll($0) }; filled = true }
+        if !filled {
+            try store.pool.write { try Unlogged.fillAll($0) }
+            filled = true
+        }
         if !lookedAgain {
             if try Again.look(store) { progress.changed = true }
             lookedAgain = try store.pool.read { try Bool.fetchOne($0, sql: "SELECT EXISTS(SELECT 1 FROM again)") } == false
@@ -141,13 +153,18 @@ public final class Indexer: @unchecked Sendable {
     }
 
     private func unread() -> [FormatNotice] {
-        FormatNotice.merged(sources.compactMap { f, _ in
-            // Requests an agent makes for itself often leave their tokens out.
-            guard let s = known[f.path]?.state, (s.unread ?? 0) >= FormatCheck.unread, f.agent != ClaudeAdapter.sideCalls else { return nil }
-            // Records that can't be understood have no time either, so the file's own is used.
-            let at = (try? FileManager.default.attributesOfItem(atPath: f.path)[.modificationDate] as? Date) ?? Date(timeIntervalSince1970: s.last)
-            return FormatNotice(client: f.client, signs: [.unread], version: s.version, at: at)
-        })
+        FormatNotice.merged(
+            sources.compactMap { f, _ in
+                // Requests an agent makes for itself often leave their tokens out.
+                guard let s = known[f.path]?.state, (s.unread ?? 0) >= FormatCheck.unread, f.agent != ClaudeAdapter.sideCalls else {
+                    return nil
+                }
+                // Records that can't be understood have no time either, so the file's own is used.
+                let at =
+                    (try? FileManager.default.attributesOfItem(atPath: f.path)[.modificationDate] as? Date)
+                    ?? Date(timeIntervalSince1970: s.last)
+                return FormatNotice(client: f.client, signs: [.unread], version: s.version, at: at)
+            })
     }
 
     private func load(_ path: String) throws -> (offset: Int64, state: FileState) {
@@ -187,7 +204,11 @@ public final class Indexer: @unchecked Sendable {
     private func replace(_ f: SourceFile, adapter: any TranscriptAdapter, revision: Int64) throws {
         let records = try adapter.records(f)
         func stored() throws -> [(id: Int64, call: String, ts: Double)] {
-            try store.pool.read { try Row.fetchAll($0, sql: "SELECT id, COALESCE(call_id, '') c, ts FROM events WHERE path = ?", arguments: [f.path]).map { ($0["id"], $0["c"], $0["ts"]) } }
+            try store.pool.read {
+                try Row.fetchAll($0, sql: "SELECT id, COALESCE(call_id, '') c, ts FROM events WHERE path = ?", arguments: [f.path]).map {
+                    ($0["id"], $0["c"], $0["ts"])
+                }
+            }
         }
         let old = try stored()
         let long = adapter.savesText ? Writer.LongText() : nil
@@ -195,14 +216,18 @@ public final class Indexer: @unchecked Sendable {
         try store.pool.write { db in
             try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
-            let out = try Writer(db: db, file: f, long: long), before = db.totalChangesCount
+            let out = try Writer(db: db, file: f, long: long)
+            let before = db.totalChangesCount
             for (i, o) in records.enumerated() {
-                try adapter.parse(o, line: LineScanner.Line(bytes: UnsafeRawBufferPointer(start: nil, count: 0), offset: Int64(i)), state: &state, out: out)
+                try adapter.parse(
+                    o, line: LineScanner.Line(bytes: UnsafeRawBufferPointer(start: nil, count: 0), offset: Int64(i)), state: &state,
+                    out: out)
             }
             if !records.isEmpty, db.totalChangesCount == before, !out.isDeleted(state.last) { state.unread = records.count }
             adapter.finish(f, state: &state)
             try out.save(state)
-            try db.execute(sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)", arguments: [f.path, revision, try JSONEncoder().encode(state)])
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)", arguments: [f.path, revision, try JSONEncoder().encode(state)])
         }
         if store.canKeep {
             try store.archive.remove(events: old.map(\.id))
@@ -227,7 +252,10 @@ public final class Indexer: @unchecked Sendable {
             let next = try LineScanner.scan(path: f.path, from: start, budget: 32 << 20) { line in
                 if adapter.skips(line) { return }
                 // Every record is JSON, so one that isn't says more than one of an unknown kind.
-                guard let o = line.json() else { state.unread = (state.unread ?? 0) + 10; return }
+                guard let o = line.json() else {
+                    state.unread = (state.unread ?? 0) + 10
+                    return
+                }
                 let before = db.totalChangesCount
                 try adapter.parse(o, line: line, state: &state, out: out)
                 state.unread = db.totalChangesCount == before && !out.isDeleted(state.last) ? (state.unread ?? 0) + 1 : 0

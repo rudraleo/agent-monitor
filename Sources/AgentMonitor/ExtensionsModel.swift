@@ -3,8 +3,14 @@ import SwiftUI
 
 /// What is set up for each agent, and the changes asked for on the Extensions page.
 @MainActor @Observable final class ExtensionsModel {
-    enum Selection: Hashable { case agent(AgentClient), marketplace(String) }
-    struct Notice: Equatable { let text: String; let isError: Bool }
+    enum Selection: Hashable {
+        case agent(AgentClient)
+        case marketplace(String)
+    }
+    struct Notice: Equatable {
+        let text: String
+        let isError: Bool
+    }
 
     /// The agents found on this Mac.
     var clients: [AgentClient] = []
@@ -45,7 +51,9 @@ import SwiftUI
     }
 
     func load() async {
-        let inventory = inventory, markets = markets, found = await offMain { Presence.found(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }
+        let inventory = inventory
+        let markets = markets
+        let found = await offMain { Presence.found(home: ProcessInfo.processInfo.environment["AGENTMON_HOME"]) }
         let present = ExtensionInventory.clients.filter(found.contains)
         if clients != present { clients = present }
         if case .agent(let c) = selection, !present.contains(c), let first = present.first { selection = .agent(first) }
@@ -80,7 +88,10 @@ import SwiftUI
     /// Looks inside first, and keeps the address only if it is a marketplace. Installs nothing.
     func addMarketplace(_ typed: String) async throws {
         let url = try Marketplace.address(typed)
-        if let known = marketplaces.first(where: { $0.id == url.lowercased() }) { return selection = .marketplace(known.id) }
+        if let known = marketplaces.first(where: { $0.id == url.lowercased() }) {
+            selection = .marketplace(known.id)
+            return
+        }
         let c = try await read(Marketplace(url: url, name: ""), refresh: false)
         let m = Marketplace(url: url, name: c.name.isEmpty ? url : c.name)
         catalogs[m.id] = c
@@ -120,7 +131,8 @@ import SwiftUI
 
     func setEnabled(_ e: AgentExtension, _ on: Bool) async {
         let tools = tools
-        await change("Turning \(e.name) \(on ? "on" : "off")", done: "\(e.name) is \(on ? "on" : "off") for new \(e.client.name) sessions.") { try tools.setEnabled(e, on) }
+        await change("Turning \(e.name) \(on ? "on" : "off")", done: "\(e.name) is \(on ? "on" : "off") for new \(e.client.name) sessions.")
+        { try tools.setEnabled(e, on) }
     }
     func set(_ p: ClaudePreference, to v: ClaudePreference.Value?) async {
         let tools = tools
@@ -146,13 +158,22 @@ import SwiftUI
     }
 
     /// Carries on after a failure, and says which agents it worked for.
-    func each(_ clients: [AgentClient], _ doing: String, _ did: String, _ work: @escaping @Sendable (AgentClient) throws -> Void) async -> Bool {
+    func each(_ clients: [AgentClient], _ doing: String, _ did: String, _ work: @escaping @Sendable (AgentClient) throws -> Void) async
+        -> Bool
+    {
         await change(doing, done: "\(did) \(clients.map(\.name).formatted()). New sessions will use it.") {
-            var worked: [String] = [], failed: [String] = []
+            var worked: [String] = []
+            var failed: [String] = []
             for c in clients {
-                do { try work(c); worked.append(c.name) } catch { failed.append("\(c.name): \(error.localizedDescription)") }
+                do {
+                    try work(c)
+                    worked.append(c.name)
+                } catch { failed.append("\(c.name): \(error.localizedDescription)") }
             }
-            if !failed.isEmpty { throw ToolError((worked.isEmpty ? "" : "\(did) \(worked.formatted()). ") + "It didn't work for " + failed.joined(separator: "\n")) }
+            if !failed.isEmpty {
+                throw ToolError(
+                    (worked.isEmpty ? "" : "\(did) \(worked.formatted()). ") + "It didn't work for " + failed.joined(separator: "\n"))
+            }
         }
     }
     func install(_ p: CatalogPlugin, from m: Marketplace, to clients: [AgentClient]) async -> Bool {

@@ -47,8 +47,12 @@ public struct AgentLaunch: Sendable {
             throw ToolError(folder.isEmpty ? "Choose a folder to work in." : "The folder \(folder) is no longer there.")
         }
         if let resume, resume.isEmpty || resume.hasPrefix("-") { throw ToolError("This session has no usable id.") }
-        guard model.isEmpty || (!model.hasPrefix("-") && model.isWhole(#"[A-Za-z0-9._:/\[\]-]{1,100}"#)) else { throw ToolError("That isn't a model name.") }
-        guard effort.isEmpty || Self.efforts(client).contains(effort), mode.isEmpty || Self.modes(client).contains(where: { $0.value == mode }) else {
+        guard model.isEmpty || (!model.hasPrefix("-") && model.isWhole(#"[A-Za-z0-9._:/\[\]-]{1,100}"#)) else {
+            throw ToolError("That isn't a model name.")
+        }
+        guard effort.isEmpty || Self.efforts(client).contains(effort),
+            mode.isEmpty || Self.modes(client).contains(where: { $0.value == mode })
+        else {
             throw ToolError("\(client.name) doesn't have that option.")
         }
         guard !(folder + prompt).contains("\0") else { throw ToolError("The text holds a character the terminal can't take.") }

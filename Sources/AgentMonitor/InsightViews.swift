@@ -13,17 +13,24 @@ struct BusyHoursPanel: View {
         let most = max(counts.values.max() ?? 0, 1)
         Panel("When agents work", symbol: "calendar") {
             if let top = hours.max(by: { $0.calls < $1.calls }) {
-                Text("Busiest: \(calendar.weekdaySymbols[top.weekday]) at \(Self.hour(top.hour)), \(Format.calls(top.calls))").font(.caption).foregroundStyle(.secondary)
+                Text("Busiest: \(calendar.weekdaySymbols[top.weekday]) at \(Self.hour(top.hour)), \(Format.calls(top.calls))").font(
+                    .caption
+                ).foregroundStyle(.secondary)
             }
         } content: {
             Grid(horizontalSpacing: 2, verticalSpacing: 2) {
                 ForEach(days, id: \.self) { d in
                     GridRow {
-                        Text(calendar.shortWeekdaySymbols[d]).font(.caption2).foregroundStyle(.secondary).gridColumnAlignment(.leading).frame(width: 30, alignment: .leading)
+                        Text(calendar.shortWeekdaySymbols[d]).font(.caption2).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+                            .frame(width: 30, alignment: .leading)
                         ForEach(0..<24, id: \.self) { h in
                             let n = counts[d * 24 + h] ?? 0
                             RoundedRectangle(cornerRadius: 2.5)
-                                .fill(n == 0 ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(Palette.blue.opacity(Self.strength(n, most))))
+                                .fill(
+                                    n == 0
+                                        ? AnyShapeStyle(.quaternary.opacity(0.5))
+                                        : AnyShapeStyle(Palette.blue.opacity(Self.strength(n, most)))
+                                )
                                 .frame(maxWidth: .infinity, minHeight: 14, maxHeight: .infinity)
                                 .help("\(calendar.weekdaySymbols[d]) at \(Self.hour(h)): \(Format.calls(n))")
                                 .accessibilityHidden(true)
@@ -35,7 +42,9 @@ struct BusyHoursPanel: View {
                 GridRow {
                     Text("")
                     ForEach(0..<24, id: \.self) { h in
-                        Text(h % 6 == 0 ? Self.hour(h) : "").font(.caption2).foregroundStyle(.secondary).fixedSize().frame(width: 0, height: 12, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(h % 6 == 0 ? Self.hour(h) : "").font(.caption2).foregroundStyle(.secondary).fixedSize().frame(
+                            width: 0, height: 12, alignment: .leading
+                        ).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -43,7 +52,8 @@ struct BusyHoursPanel: View {
             HStack(spacing: 4) {
                 Text("Fewer")
                 ForEach([0.05, 0.25, 0.5, 1], id: \.self) { f in
-                    RoundedRectangle(cornerRadius: 2).fill(Palette.blue.opacity(Self.strength(Int((f * Double(most)).rounded(.up)), most))).frame(width: 12, height: 10)
+                    RoundedRectangle(cornerRadius: 2).fill(Palette.blue.opacity(Self.strength(Int((f * Double(most)).rounded(.up)), most)))
+                        .frame(width: 12, height: 10)
                 }
                 Text("More tool calls")
             }
@@ -105,15 +115,20 @@ struct ToolOrderView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if before.isEmpty && after.isEmpty {
-                ContentUnavailableView("No order to show", systemImage: "arrow.right.arrow.left", description: Text("This tool was never called next to another in this range."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView(
+                    "No order to show", systemImage: "arrow.right.arrow.left",
+                    description: Text("This tool was never called next to another in this range.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack {
                     CardLabel(text: "Called just before")
                     Spacer()
                     CardLabel(text: "Called just after")
                 }
-                FlowDiagram(sources: items(before), targets: items(after), symbol: "wrench.and.screwdriver", title: ToolName.short(tool), detail: "this tool")
+                FlowDiagram(
+                    sources: items(before), targets: items(after), symbol: "wrench.and.screwdriver", title: ToolName.short(tool),
+                    detail: "this tool")
                 Text("Share of calls, by the same agent in the same session.").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -125,11 +140,15 @@ struct ToolOrderView: View {
     }
 
     private func items(_ steps: [ToolStep]) -> [FlowItem] {
-        FlowItem.top(steps.map { s in
-            // Two servers can offer tools with the same short name.
-            let short = ToolName.short(s.tool), twice = steps.contains { $0.tool != s.tool && ToolName.short($0.tool) == short }
-            return FlowItem(name: twice ? s.tool : short, value: Double(s.calls), symbol: "wrench.and.screwdriver", tint: s.tool == tool ? Palette.orange : Palette.blue)
-        })
+        FlowItem.top(
+            steps.map { s in
+                // Two servers can offer tools with the same short name.
+                let short = ToolName.short(s.tool)
+                let twice = steps.contains { $0.tool != s.tool && ToolName.short($0.tool) == short }
+                return FlowItem(
+                    name: twice ? s.tool : short, value: Double(s.calls), symbol: "wrench.and.screwdriver",
+                    tint: s.tool == tool ? Palette.orange : Palette.blue)
+            })
     }
 }
 
@@ -155,16 +174,28 @@ struct DelegationView: View {
                     Panel("Timeline", symbol: "chart.bar.xaxis") {
                         if batches.count > 1 {
                             Picker("Batch", selection: Binding(get: { batch.id }, set: { chosen = $0 })) {
-                                ForEach(batches) { b in Text("\(b.start.formatted(date: .abbreviated, time: .shortened)), \(b.agents.count) \(b.agents.count == 1 ? "subagent" : "subagents")").tag(b.id) }
+                                ForEach(batches) { b in
+                                    Text(
+                                        "\(b.start.formatted(date: .abbreviated, time: .shortened)), \(b.agents.count) \(b.agents.count == 1 ? "subagent" : "subagents")"
+                                    ).tag(b.id)
+                                }
                             }
                             .labelsHidden().controlSize(.small).fixedSize()
                         }
-                    } content: { timeline(batch) }
+                    } content: {
+                        timeline(batch)
+                    }
                 }
                 Panel("Who did what", symbol: "point.3.connected.trianglepath.dotted") {
                     FlowDiagram(
-                        sources: FlowItem.top(types.map { FlowItem(name: name($0), value: Double(count($0)), symbol: "person", tint: tint($0)) }),
-                        targets: FlowItem.top(tools.map { FlowItem(name: ToolName.short($0.tool), value: Double($0.calls), symbol: "wrench.and.screwdriver", tint: Palette.blue) }),
+                        sources: FlowItem.top(
+                            types.map { FlowItem(name: name($0), value: Double(count($0)), symbol: "person", tint: tint($0)) }),
+                        targets: FlowItem.top(
+                            tools.map {
+                                FlowItem(
+                                    name: ToolName.short($0.tool), value: Double($0.calls), symbol: "wrench.and.screwdriver",
+                                    tint: Palette.blue)
+                            }),
                         symbol: "person.2", title: agents.count.formatted(), detail: agents.count == 1 ? "subagent" : "subagents")
                     Text("Left: subagents started, by type. Right: share of their tool calls.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -179,22 +210,34 @@ struct DelegationView: View {
     private func timeline(_ b: SubagentBatch) -> some View {
         let span = max(b.end.timeIntervalSince(b.start), 1)
         return VStack(alignment: .leading, spacing: 6) {
-            Text("\(b.agents.count == 1 ? "1 subagent" : "\(b.agents.count) subagents, up to \(b.atOnce) at once"), over \(Format.ms(span * 1000))").font(.caption).foregroundStyle(.secondary)
+            Text(
+                "\(b.agents.count == 1 ? "1 subagent" : "\(b.agents.count) subagents, up to \(b.atOnce) at once"), over \(Format.ms(span * 1000))"
+            ).font(.caption).foregroundStyle(.secondary)
             // The few that ran long enough to matter come first when there are many.
-            let shown = b.agents.count > 40 ? Array(b.agents.sorted { $0.last.timeIntervalSince($0.started) > $1.last.timeIntervalSince($1.started) }.prefix(40)).sorted { $0.started < $1.started } : b.agents
+            let shown =
+                b.agents.count > 40
+                ? Array(b.agents.sorted { $0.last.timeIntervalSince($0.started) > $1.last.timeIntervalSince($1.started) }.prefix(40)).sorted
+                { $0.started < $1.started } : b.agents
             ForEach(shown) { a in
-                Button { selection = selection == a.id ? nil : a.id } label: {
+                Button {
+                    selection = selection == a.id ? nil : a.id
+                } label: {
                     HStack(spacing: 10) {
-                        Text(a.description.isEmpty ? name(a.type) : a.description).font(.caption).lineLimit(1).frame(width: 190, alignment: .leading)
+                        Text(a.description.isEmpty ? name(a.type) : a.description).font(.caption).lineLimit(1).frame(
+                            width: 190, alignment: .leading)
                         GeometryReader { g in
                             let x = a.started.timeIntervalSince(b.start) / span * g.size.width
                             let w = max(4, a.last.timeIntervalSince(a.started) / span * g.size.width)
                             Capsule().fill(.quaternary.opacity(0.5)).frame(height: 1).frame(maxHeight: .infinity)
-                            RoundedRectangle(cornerRadius: 3).fill(tint(a.type)).frame(width: min(w, g.size.width - min(x, g.size.width - 4)))
-                                .offset(x: min(x, g.size.width - 4))
+                            RoundedRectangle(cornerRadius: 3).fill(tint(a.type)).frame(
+                                width: min(w, g.size.width - min(x, g.size.width - 4))
+                            )
+                            .offset(x: min(x, g.size.width - 4))
                         }
                         .frame(height: 12)
-                        Text(Format.ms(a.last.timeIntervalSince(a.started) * 1000)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 62, alignment: .trailing)
+                        Text(Format.ms(a.last.timeIntervalSince(a.started) * 1000)).font(.caption.monospacedDigit()).foregroundStyle(
+                            .secondary
+                        ).frame(width: 62, alignment: .trailing)
                     }
                     .padding(.vertical, 2).padding(.horizontal, 6)
                     .background(RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(selection == a.id ? 0.18 : 0)))
@@ -231,9 +274,13 @@ struct TasksPanel: View {
             ForEach(all ? tasks[...] : tasks[from..<min(tasks.count, from + 8)]) { t in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: t.state == .done ? "checkmark.circle.fill" : t.state == .active ? "circle.dotted.circle" : "circle")
-                        .foregroundStyle(t.state == .done ? AnyShapeStyle(Palette.good) : t.state == .active ? AnyShapeStyle(Palette.blue) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(
+                            t.state == .done
+                                ? AnyShapeStyle(Palette.good) : t.state == .active ? AnyShapeStyle(Palette.blue) : AnyShapeStyle(.tertiary)
+                        )
                         .accessibilityLabel(t.state == .done ? "Done" : t.state == .active ? "In progress" : "Not started")
-                    Text(t.title).font(.callout).fontWeight(t.state == .active ? .medium : .regular).foregroundStyle(t.state == .done ? .secondary : .primary)
+                    Text(t.title).font(.callout).fontWeight(t.state == .active ? .medium : .regular).foregroundStyle(
+                        t.state == .done ? .secondary : .primary)
                 }
                 .accessibilityElement(children: .combine)
             }

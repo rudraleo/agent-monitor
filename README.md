@@ -297,8 +297,16 @@ Or make a notarized one on your Mac and put it in the draft:
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `swift test` first. Agent files often hold private conversations, so make up
-the data in tests and bug reports instead of pasting your own.
+Issues and pull requests are welcome. Agent files often hold private conversations, so make up the data in tests and bug
+reports instead of pasting your own. Before a pull request:
+
+    Scripts/format.sh            # puts the code in the project's style, set in .swift-format, and checks it
+    swift test
+
+- A function or view that does several things is split into named parts, and one that is needed twice is written once.
+- A comment says why something is done, or what is not plain from the code.
+- A fix comes with a test that fails without it.
+- A figure on screen says what it is made of, and an estimate says that it is one.
 
 ## License
 

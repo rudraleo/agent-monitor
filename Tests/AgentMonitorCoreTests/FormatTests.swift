@@ -23,7 +23,9 @@ import Testing
     static let start = 1_798_000_000.0
     private static func time(_ n: Int) -> String { Date(timeIntervalSince1970: start + Double(n)).ISO8601Format() }
     /// A step: a call with its token count, and its result.
-    private static func step(_ s: String, _ n: Int, usage: String = #""usage":{"input_tokens":5,"output_tokens":7}"#, result: String = "tool_use_id") -> [String] {
+    private static func step(
+        _ s: String, _ n: Int, usage: String = #""usage":{"input_tokens":5,"output_tokens":7}"#, result: String = "tool_use_id"
+    ) -> [String] {
         [
             #"{"type":"assistant","version":"9.1","timestamp":"\#(time(n * 2))","message":{"id":"\#(s)m\#(n)","model":"claude-opus-5-6",\#(usage),"content":[{"type":"tool_use","id":"\#(s)-call-\#(n)","name":"Bash","input":{"command":"ls"}}]}}"#,
             #"{"type":"user","timestamp":"\#(time(n * 2 + 1))","message":{"content":[{"type":"tool_result","\#(result)":"\#(s)-call-\#(n)","content":"ok"}]}}"#,
@@ -39,11 +41,15 @@ import Testing
         #expect(try p.unread.isEmpty && b.notices.isEmpty)
     }
 
-    @Test(arguments: [#""tokens":{"in":5,"out":7}"#, #""usage":{"prompt_tokens":5,"output_tokens":7}"#, #""usage":{"input_tokens":5,"completion_tokens":7}"#])
+    @Test(arguments: [
+        #""tokens":{"in":5,"out":7}"#, #""usage":{"prompt_tokens":5,"output_tokens":7}"#,
+        #""usage":{"input_tokens":5,"completion_tokens":7}"#,
+    ])
     func missingTokens(usage: String) throws {
         let b = try Box()
         // The agent was updated in the middle of a session.
-        _ = try b.write("a", [Self.prompt(0)] + (1...20).flatMap { Self.step("a", $0) } + (21...40).flatMap { Self.step("a", $0, usage: usage) })
+        _ = try b.write(
+            "a", [Self.prompt(0)] + (1...20).flatMap { Self.step("a", $0) } + (21...40).flatMap { Self.step("a", $0, usage: usage) })
         #expect(try b.notices.isEmpty)
         _ = try b.write("a", (41...55).flatMap { Self.step("a", $0, usage: usage) })
         let n = try #require(b.notices.first)
@@ -77,7 +83,8 @@ import Testing
     @Test func oneNoticeForEachAgent() throws {
         let t = Date(timeIntervalSince1970: Self.start)
         let n = FormatNotice.merged([
-            FormatNotice(client: .codex, signs: [.tokens], version: "1", at: t), FormatNotice(client: .codex, signs: [.unread], version: "2", at: t + 1),
+            FormatNotice(client: .codex, signs: [.tokens], version: "1", at: t),
+            FormatNotice(client: .codex, signs: [.unread], version: "2", at: t + 1),
             FormatNotice(client: .antigravity, signs: [.results], at: t),
         ])
         #expect(n.map(\.client) == [.antigravity, .codex] && n[1].signs == [.tokens, .unread] && n[1].version == "2")

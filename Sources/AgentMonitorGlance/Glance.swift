@@ -8,7 +8,9 @@ public struct Glance: Codable, Equatable, Sendable {
         public var title: String, project: String, agent: String
         /// It asks for a permission or an answer, rather than having finished its turn.
         public var asks: Bool
-        public init(title: String, project: String, agent: String, asks: Bool) { (self.title, self.project, self.agent, self.asks) = (title, project, agent, asks) }
+        public init(title: String, project: String, agent: String, asks: Bool) {
+            (self.title, self.project, self.agent, self.asks) = (title, project, agent, asks)
+        }
     }
     public var at = Date.distantPast
     public var working = 0
@@ -26,7 +28,9 @@ public struct Glance: Codable, Equatable, Sendable {
         let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
         return URL(fileURLWithPath: home + "/Library/Application Support/AgentMonitor/glance.json")
     }
-    public static func read(_ url: URL = file) -> Glance? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Glance.self, from: $0) } }
+    public static func read(_ url: URL = file) -> Glance? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Glance.self, from: $0) }
+    }
     public func write(_ url: URL = file) throws {
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -52,7 +56,10 @@ public struct GlanceView: View {
         if let g = glance, g.isCurrent(now), g.working == 0, g.waiting.isEmpty {
             VStack(spacing: 4) {
                 Text("No agent is running").font(.caption.weight(.medium))
-                if g.costToday > 0 { Text("\(g.costToday.formatted(.currency(code: "USD").precision(.fractionLength(2)))) today, list price").font(.caption2).foregroundStyle(.secondary) }
+                if g.costToday > 0 {
+                    Text("\(g.costToday.formatted(.currency(code: "USD").precision(.fractionLength(2)))) today, list price").font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             .multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let g = glance, g.isCurrent(now) {
@@ -60,7 +67,10 @@ public struct GlanceView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     count(g.waiting.count, g.waiting.contains(where: \.asks) ? .red : .orange, "waiting")
                     count(g.working, .green, "working")
-                    if rows > 0 { Spacer(minLength: 0); cost(g) }
+                    if rows > 0 {
+                        Spacer(minLength: 0)
+                        cost(g)
+                    }
                 }
                 if rows > 0 {
                     ForEach(g.waiting.prefix(rows), id: \.self) { i in

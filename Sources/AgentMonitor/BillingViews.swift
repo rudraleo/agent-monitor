@@ -24,19 +24,27 @@ struct BillingPanel: View {
         } content: {
             HStack(alignment: .top, spacing: 28) {
                 figure("API charges", split.api, "Estimated at list prices", Palette.cost)
-                figure("Covered by plan", split.subscription,
-                       split.assumed > 0.005 ? "What it would cost by API. \(Format.cost(split.assumed)) is assumed from your current account" : "What it would cost by API", Palette.magenta)
+                figure(
+                    "Covered by plan", split.subscription,
+                    split.assumed > 0.005
+                        ? "What it would cost by API. \(Format.cost(split.assumed)) is assumed from your current account"
+                        : "What it would cost by API", Palette.magenta)
                 if split.unknown > 0.005 { figure("Not known", split.unknown, "The agent does not say how it is billed", Palette.other) }
                 Spacer(minLength: 0)
                 if model.account?.isSubscription == true { plan }
             }
             if model.account?.extraUsage == true {
-                Text("Extra usage is on. Claude Code does not mark which requests went past the plan, so some of the covered amount may have been charged.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    "Extra usage is on. Claude Code does not mark which requests went past the plan, so some of the covered amount may have been charged."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
         }
         .task(id: model.revision) {
-            guard let start = model.account?.monthStart() else { month = nil; return }
+            guard let start = model.account?.monthStart() else {
+                month = nil
+                return
+            }
             let from = model.account?.assumedFrom
             month = await model.query { try $0.billing(since: start, planSince: from, client: .claudeCode).subscription }
         }
@@ -56,16 +64,21 @@ struct BillingPanel: View {
         VStack(alignment: .trailing, spacing: 6) {
             HStack(spacing: 5) {
                 Text("Plan price per month")
-                TextField("Plan price per month", value: Binding(get: { price > 0 ? price : nil }, set: { price = max(0, $0 ?? 0) }), format: .number, prompt: Text("USD"))
-                    .labelsHidden().multilineTextAlignment(.trailing).frame(width: 64)
+                TextField(
+                    "Plan price per month", value: Binding(get: { price > 0 ? price : nil }, set: { price = max(0, $0 ?? 0) }),
+                    format: .number, prompt: Text("USD")
+                )
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 64)
             }
             .font(.callout)
             if let month, let start = model.account?.monthStart() {
                 let day = start.formatted(.dateTime.month(.abbreviated).day())
-                Text(price > 0
-                    ? "Since \(day): \(Format.cost(month)) of usage, \((month / price).formatted(.number.precision(.fractionLength(1)))) times the price"
-                    : "Since \(day): \(Format.cost(month)) of usage. Enter your price to compare.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    price > 0
+                        ? "Since \(day): \(Format.cost(month)) of usage, \((month / price).formatted(.number.precision(.fractionLength(1)))) times the price"
+                        : "Since \(day): \(Format.cost(month)) of usage. Enter your price to compare."
+                )
+                .font(.caption).foregroundStyle(.secondary)
                 Text("Claude Code on this Mac only").font(.caption).foregroundStyle(.tertiary)
             }
         }
@@ -83,7 +96,8 @@ struct CostDriversPanel: View {
                 ForEach(drivers) { d in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(d.share.formatted(.percent.precision(.fractionLength(0)))).font(.title3.monospacedDigit().weight(.semibold))
+                            Text(d.share.formatted(.percent.precision(.fractionLength(0)))).font(
+                                .title3.monospacedDigit().weight(.semibold))
                             Text(Format.cost(d.cost)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         Text(d.title).font(.callout.weight(.medium))

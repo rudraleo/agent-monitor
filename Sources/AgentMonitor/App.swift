@@ -27,7 +27,10 @@ struct AgentMonitorApp: App {
                         nav.showMain()
                     }
                     model.alerts.onGo = { id in
-                        guard let s = model.sessions.first(where: { $0.id == id }) else { model.alerts.onOpen?(id); return }
+                        guard let s = model.sessions.first(where: { $0.id == id }) else {
+                            model.alerts.onOpen?(id)
+                            return
+                        }
                         Task { await Jump.go(to: s, nav: nav) }
                     }
                     await model.run()
@@ -82,7 +85,11 @@ private struct MenuLabel: View {
     }
     @ViewBuilder private var content: some View {
         // Sessions waiting for an answer replace the working count.
-        if model.asking > 0 { Image(systemName: "exclamationmark.bubble.fill") } else { Image(nsImage: model.working > 0 ? BrandMark.menuBarWorking : BrandMark.menuBarIdle) }
+        if model.asking > 0 {
+            Image(systemName: "exclamationmark.bubble.fill")
+        } else {
+            Image(nsImage: model.working > 0 ? BrandMark.menuBarWorking : BrandMark.menuBarIdle)
+        }
         Text("\(model.asking > 0 ? model.asking : model.working)")
     }
 }
@@ -103,8 +110,14 @@ extension Page {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case dashboard = "Dashboard", sessions = "Sessions", activity = "Activity", tools = "Tools"
-    case usage = "Usage", processes = "Processes", alerts = "Alerts", extensions = "Extensions"
+    case dashboard = "Dashboard"
+    case sessions = "Sessions"
+    case activity = "Activity"
+    case tools = "Tools"
+    case usage = "Usage"
+    case processes = "Processes"
+    case alerts = "Alerts"
+    case extensions = "Extensions"
     var id: String { rawValue }
 }
 
@@ -151,7 +164,8 @@ private struct FormatNoticeView: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
             VStack(alignment: .leading, spacing: 2) {
                 Text(notice.title).font(.callout.weight(.medium))
-                Text(notice.message + " An update of Agent Monitor may fix this.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(notice.message + " An update of Agent Monitor may fix this.").font(.caption).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false, vertical: true)
             }
             Spacer()
             Button("Hide") { model.hide(notice) }.buttonStyle(.borderless)
@@ -175,8 +189,12 @@ struct RootView: View {
         @Bindable var nav = nav
         VStack(spacing: 0) {
             if let e = model.error ?? model.alertError {
-                Label { Text(e) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning) }
-                    .font(.callout).padding(8)
+                Label {
+                    Text(e)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
+                }
+                .font(.callout).padding(8)
             }
             if let r = model.newRelease { ReleaseNoticeView(release: r) }
             ForEach(model.formatNotices) { FormatNoticeView(notice: $0) }
@@ -211,14 +229,22 @@ struct RootView: View {
                 }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { nav.paletteShown.toggle() } label: { Label("Go to", systemImage: "magnifyingglass") }
-                    .help("Go to any page or session (⌘K)")
-                    .keyboardShortcut("k")
+                Button {
+                    nav.paletteShown.toggle()
+                } label: {
+                    Label("Go to", systemImage: "magnifyingglass")
+                }
+                .help("Go to any page or session (⌘K)")
+                .keyboardShortcut("k")
             }
             ToolbarItem(placement: .primaryAction) {
-                Button { nav.ask() } label: { Label("Ask", systemImage: "sparkles") }
-                    .help("Ask about your agents, answered on this Mac (⌘J)")
-                    .keyboardShortcut("j")
+                Button {
+                    nav.ask()
+                } label: {
+                    Label("Ask", systemImage: "sparkles")
+                }
+                .help("Ask about your agents, answered on this Mac (⌘J)")
+                .keyboardShortcut("j")
             }
         }
         .overlay { if companion { Companion(gaze: gaze) } }

@@ -33,7 +33,10 @@ struct BoardView: View {
                     f.limit = 1
                     latest[id] = try store.events(f).first
                 }
-                return (latest, try Dictionary(uniqueKeysWithValues: ids.map { ($0, try store.tasks(session: $0)) }), try store.activeSubagents(since: .now.addingTimeInterval(-60)))
+                return (
+                    latest, try Dictionary(uniqueKeysWithValues: ids.map { ($0, try store.tasks(session: $0)) }),
+                    try store.activeSubagents(since: .now.addingTimeInterval(-60))
+                )
             }
             guard let found, !Task.isCancelled else { return }
             (doing, tasks, helpers) = found
@@ -48,12 +51,20 @@ struct BoardView: View {
                 Spacer()
                 Text(cards.count.formatted()).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
-            .help(status == .ended ? "Sessions that ended in the last 24 hours" : status == .standby ? "Finished their turn. A Claude project or a background session goes on from here." : "")
+            .help(
+                status == .ended
+                    ? "Sessions that ended in the last 24 hours"
+                    : status == .standby ? "Finished their turn. A Claude project or a background session goes on from here." : ""
+            )
             .accessibilityElement(children: .combine)
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(cards.prefix(status == .ended ? Self.endedShown : cards.count)) { s in
-                        Button { nav.open(session: s.id) } label: { card(s) }.buttonStyle(.plain).help("Open this session")
+                        Button {
+                            nav.open(session: s.id)
+                        } label: {
+                            card(s)
+                        }.buttonStyle(.plain).help("Open this session")
                     }
                     if cards.isEmpty {
                         Text("None").font(.callout).foregroundStyle(.tertiary).frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -84,10 +95,12 @@ struct BoardView: View {
                 .font(.caption)
             }
             if let n = helpers[s.id], s.status != .ended {
-                Label(n == 1 ? "1 subagent working" : "\(n) subagents working", systemImage: "person.2").font(.caption).foregroundStyle(.secondary)
+                Label(n == 1 ? "1 subagent working" : "\(n) subagents working", systemImage: "person.2").font(.caption).foregroundStyle(
+                    .secondary)
             }
             if s.status != .ended, let t = tasks[s.id], !t.isEmpty {
-                Label("\(t.count { $0.state == .done }) of \(t.count) tasks done", systemImage: "checklist").font(.caption).foregroundStyle(.secondary)
+                Label("\(t.count { $0.state == .done }) of \(t.count) tasks done", systemImage: "checklist").font(.caption).foregroundStyle(
+                    .secondary)
             }
             if s.status != .ended { ContextBar(session: s) }
             HStack {
@@ -100,7 +113,10 @@ struct BoardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 9).fill(.background.opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(s.status == .needsYou ? AnyShapeStyle(Palette.critical.opacity(0.6)) : AnyShapeStyle(Color.primary.opacity(0.08))))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9).strokeBorder(
+                s.status == .needsYou ? AnyShapeStyle(Palette.critical.opacity(0.6)) : AnyShapeStyle(Color.primary.opacity(0.08)))
+        )
         .contentShape(Rectangle())
     }
 }

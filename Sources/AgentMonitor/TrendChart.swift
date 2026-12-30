@@ -39,14 +39,21 @@ struct TrendChart: View, Equatable {
     /// Seconds the width stands for, ending at the newest value; nil fits the values.
     var span: Double?
 
-    init(times: [Double], values: [Double], measure: Measure, tint: Color, height: CGFloat = 40, isFilled: Bool = true, bucket: Double? = nil, top: Double? = nil, span: Double? = nil) {
+    init(
+        times: [Double], values: [Double], measure: Measure, tint: Color, height: CGFloat = 40, isFilled: Bool = true,
+        bucket: Double? = nil, top: Double? = nil, span: Double? = nil
+    ) {
         (self.times, self.values, self.measure, self.tint, self.height) = (times, values, measure, tint, height)
         (self.isFilled, self.bucket, self.top, self.span) = (isFilled, bucket, top, span)
     }
 
-    init(samples: [ResourceSample], _ value: KeyPath<ResourceSample, Double>, measure: Measure, tint: Color, height: CGFloat = 40, isFilled: Bool = true, top: Double? = nil, span: Double? = nil) {
-        self.init(times: samples.map(\.ts.timeIntervalSince1970), values: samples.map { $0[keyPath: value] }, measure: measure, tint: tint,
-                  height: height, isFilled: isFilled, top: top, span: span)
+    init(
+        samples: [ResourceSample], _ value: KeyPath<ResourceSample, Double>, measure: Measure, tint: Color, height: CGFloat = 40,
+        isFilled: Bool = true, top: Double? = nil, span: Double? = nil
+    ) {
+        self.init(
+            times: samples.map(\.ts.timeIntervalSince1970), values: samples.map { $0[keyPath: value] }, measure: measure, tint: tint,
+            height: height, isFilled: isFilled, top: top, span: span)
     }
 
     private static let scaleWidth: CGFloat = 40
@@ -80,9 +87,14 @@ struct TrendChart: View, Equatable {
                 if times.count > 1 {
                     Text(label(plot.start))
                     Spacer(minLength: 2)
-                    if span == nil { Text(label((plot.start + end) / 2)) ; Spacer(minLength: 2) }
+                    if span == nil {
+                        Text(label((plot.start + end) / 2))
+                        Spacer(minLength: 2)
+                    }
                     Text(bucket == nil ? "now" : label(end))
-                } else { Text(" ") }
+                } else {
+                    Text(" ")
+                }
             }
             .padding(.trailing, Self.scaleWidth + 5)
         }
@@ -98,9 +110,11 @@ struct TrendChart: View, Equatable {
 
     private func label(_ t: Double) -> String {
         if let span { return "\(Int(span / 60)) min ago" }
-        let date = Date(timeIntervalSince1970: t), width = (times.last ?? 0) - (times.first ?? 0)
+        let date = Date(timeIntervalSince1970: t)
+        let width = (times.last ?? 0) - (times.first ?? 0)
         if let bucket, bucket >= 86400 { return date.formatted(.dateTime.day().month()) }
-        return width <= 86400 * 1.1 ? date.formatted(date: .omitted, time: .shortened)
+        return width <= 86400 * 1.1
+            ? date.formatted(date: .omitted, time: .shortened)
             : width < 86400 * 3 ? date.formatted(.dateTime.weekday().hour()) : date.formatted(.dateTime.day().month())
     }
 
@@ -143,12 +157,14 @@ struct TrendChart: View, Equatable {
             guard plot.times.count > 1 else { return Path() }
             return Path { p in
                 if let bucket = plot.bucket {
-                    let slot = bucket / plot.width * r.width, w = min(16, max(1, slot * 0.7))
+                    let slot = bucket / plot.width * r.width
+                    let w = min(16, max(1, slot * 0.7))
                     for i in plot.times.indices where plot.values[i] > 0 {
                         let h = max(1, (r.height - 1) * (1 - plot.y(i)))
                         let radius = min(2, w / 3, h)
-                        p.addPath(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius)
-                            .path(in: CGRect(x: plot.x(i) * r.width - w / 2, y: r.height - h, width: w, height: h)))
+                        p.addPath(
+                            UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius)
+                                .path(in: CGRect(x: plot.x(i) * r.width - w / 2, y: r.height - h, width: w, height: h)))
                     }
                     return
                 }
@@ -181,7 +197,8 @@ private struct TrendPointer: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                 if let pointer, let i = plot.index(at: pointer) {
-                    let x = plot.x(i) * g.size.width, y = 1 + (g.size.height - 2) * plot.y(i)
+                    let x = plot.x(i) * g.size.width
+                    let y = 1 + (g.size.height - 2) * plot.y(i)
                     Color.primary.opacity(0.35).frame(width: 1, height: g.size.height).offset(x: x - 0.5)
                     Circle().fill(tint).stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5)
                         .frame(width: 8, height: 8).offset(x: x - 4, y: y - 4)
@@ -191,7 +208,11 @@ private struct TrendPointer: View {
                     }
                     .font(.caption.monospacedDigit()).fixedSize()
                     .modifier(TipStyle())
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { tip = $0 }
+                    .onGeometryChange(for: CGSize.self) {
+                        $0.size
+                    } action: {
+                        tip = $0
+                    }
                     .offset(x: min(max(0, x - tip.width / 2), max(0, g.size.width - tip.width)), y: -tip.height - 3)
                     .allowsHitTesting(false)
                 }
@@ -206,18 +227,23 @@ private struct TrendPointer: View {
     private func time(_ t: Double) -> String {
         let date = Date(timeIntervalSince1970: t)
         if let b = plot.bucket {
-            return b >= 86400 ? date.formatted(.dateTime.weekday().day().month())
+            return b >= 86400
+                ? date.formatted(.dateTime.weekday().day().month())
                 : "\(date.formatted(date: .omitted, time: .shortened)) – \(date.addingTimeInterval(b).formatted(date: .omitted, time: .shortened))"
         }
         if plot.width <= 400 { return date.formatted(date: .omitted, time: .standard) }
-        return plot.width <= 3700 ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.weekday().day().month().hour().minute())
+        return plot.width <= 3700
+            ? date.formatted(date: .omitted, time: .shortened) : date.formatted(.dateTime.weekday().day().month().hour().minute())
     }
 }
 
 struct TipStyle: ViewModifier {
     func body(content: Content) -> some View {
         content.padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(0.25), radius: 5, y: 2))
+            .background(
+                RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .windowBackgroundColor)).shadow(
+                    color: .black.opacity(0.25), radius: 5, y: 2)
+            )
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
     }
 }

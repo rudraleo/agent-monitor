@@ -22,7 +22,11 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
 
     @Test func aPlanMovesOnStepByStep() {
         let p = "mcp__ccd_turn__update_plan"
-        let start = (p, #"{"items":[{"content":"a","status":"in_progress"},{"content":"b","status":"pending"},{"content":"c","status":"pending"},{"content":"d","status":"pending"}]}"#, "")
+        let start = (
+            p,
+            #"{"items":[{"content":"a","status":"in_progress"},{"content":"b","status":"pending"},{"content":"c","status":"pending"},{"content":"d","status":"pending"}]}"#,
+            ""
+        )
         #expect(list([start]) == "a:> b:- c:- d:-")
         #expect(list([start, (p, #"{"advance":true}"#, "")]) == "a:x b:> c:- d:-")
         #expect(list([start, (p, #"{"done":[1,2],"start":4}"#, "")]) == "a:x b:x c:- d:>")
@@ -32,7 +36,9 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
     }
 
     @Test func numberedTasksAreCreatedChangedAndDeleted() {
-        let make = { (n: Int, s: String) in ("TaskCreate", #"{"subject":"\#(s)","description":"see #99"}"#, "Task #\(n) created successfully: \(s)") }
+        let make = { (n: Int, s: String) in
+            ("TaskCreate", #"{"subject":"\#(s)","description":"see #99"}"#, "Task #\(n) created successfully: \(s)")
+        }
         #expect(list([make(1, "a"), make(2, "b"), ("TaskUpdate", #"{"taskId":"1","status":"in_progress"}"#, "")]) == "a:> b:-")
         #expect(list([make(1, "a"), make(2, "b"), ("TaskUpdate", #"{"taskId":"1","status":"deleted"}"#, "")]) == "b:-")
         // A finished list makes way for the next piece of work.
@@ -40,7 +46,10 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
     }
 
     @Test func aMergeChangesOnlyWhatItNames() {
-        let first = ("todo_write", #"{"merge":false,"todos":[{"id":"1","content":"a","status":"in_progress"},{"id":"2","content":"b","status":"pending"}]}"#, "")
+        let first = (
+            "todo_write",
+            #"{"merge":false,"todos":[{"id":"1","content":"a","status":"in_progress"},{"id":"2","content":"b","status":"pending"}]}"#, ""
+        )
         #expect(list([first, ("todo_write", #"{"merge":true,"todos":[{"id":"1","status":"completed"}]}"#, "")]) == "a:x b:-")
         #expect(list([first, ("todo_write", #"{"merge":true,"todos":[{"id":"2","content":"B"}]}"#, "")]) == "a:> B:-")
         #expect(list([("TodoWrite", #"{"todos":[{"content":"z","status":"pending","activeForm":"Doing z"}]}"#, "")]) == "z:-")
@@ -49,7 +58,9 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
 
 @Suite struct InsightTests {
     private func agent(_ id: String, _ from: Double, _ to: Double) -> SubagentRow {
-        SubagentRow(id: id, type: "t", description: "", model: "", started: Date(timeIntervalSince1970: from), last: Date(timeIntervalSince1970: to), tokens: 0, cost: nil, toolCalls: 0)
+        SubagentRow(
+            id: id, type: "t", description: "", model: "", started: Date(timeIntervalSince1970: from),
+            last: Date(timeIntervalSince1970: to), tokens: 0, cost: nil, toolCalls: 0)
     }
 
     @Test func subagentsAreGroupedByWhenTheyRan() {
@@ -64,7 +75,8 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
         let dir = try temporary("order")
         defer { try? FileManager.default.removeItem(at: dir) }
         func call(_ n: Int, _ tool: String) -> String {
-            #"{"type":"assistant","timestamp":"2026-12-25T10:00:0\#(n).000Z","message":{"id":"m\#(n)","model":"claude-opus-5-6","content":[{"type":"tool_use","id":"t\#(n)","name":"\#(tool)","input":{}}],"usage":{"input_tokens":100,"cache_read_input_tokens":300,"output_tokens":1}}}"# + "\n"
+            #"{"type":"assistant","timestamp":"2026-12-25T10:00:0\#(n).000Z","message":{"id":"m\#(n)","model":"claude-opus-5-6","content":[{"type":"tool_use","id":"t\#(n)","name":"\#(tool)","input":{}}],"usage":{"input_tokens":100,"cache_read_input_tokens":300,"output_tokens":1}}}"#
+                + "\n"
         }
         try write(call(1, "Read") + call(3, "Edit") + call(5, "Bash"), dir.appendingPathComponent("projects/p/s1.jsonl"))
         try write(call(2, "Grep") + call(4, "Edit"), dir.appendingPathComponent("projects/p/s1/subagents/agent-a.jsonl"))
@@ -92,13 +104,17 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
 }
 
 @Suite struct EditingTests {
-    private static let ownBackups: Void = { JSONFile.backups = FileManager.default.temporaryDirectory.appendingPathComponent("agentmon-backups") }()
+    private static let ownBackups: Void = {
+        JSONFile.backups = FileManager.default.temporaryDirectory.appendingPathComponent("agentmon-backups")
+    }()
     init() { Self.ownBackups }
 
     @Test func aFileChangedElsewhereIsNotOverwritten() throws {
-        let dir = try temporary("edit"), tools = AgentTools(home: dir.path)
+        let dir = try temporary("edit")
+        let tools = AgentTools(home: dir.path)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let real = dir.appendingPathComponent("real.md"), link = dir.appendingPathComponent("CLAUDE.md")
+        let real = dir.appendingPathComponent("real.md")
+        let link = dir.appendingPathComponent("CLAUDE.md")
         try write("one", real, mode: 0o600)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
         let f = try tools.open(link.path)
@@ -112,7 +128,8 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
     }
 
     @Test func aMissingFileIsCreatedAndBrokenJSONIsRefused() throws {
-        let dir = try temporary("new"), tools = AgentTools(home: dir.path)
+        let dir = try temporary("new")
+        let tools = AgentTools(home: dir.path)
         defer { try? FileManager.default.removeItem(at: dir) }
         let new = dir.path + "/.claude/CLAUDE.md"
         let f = try tools.open(new)
@@ -127,7 +144,8 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
     }
 
     @Test func preferencesUseOnlyAcceptedValues() throws {
-        let dir = try temporary("prefs"), tools = AgentTools(home: dir.path)
+        let dir = try temporary("prefs")
+        let tools = AgentTools(home: dir.path)
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent(".claude/settings.json")
         try write(#"{"theme": "dark", "hooks": {"Stop": []}, "autoMemoryEnabled": false}"#, file)
@@ -150,13 +168,19 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
         try write(#"{"projects":{"\#(project)":{},"\#(dir.path)/Documents/secret":{}}}"#, dir.appendingPathComponent(".claude.json"))
         let encoded = project.replacingOccurrences(of: "[^A-Za-z0-9]", with: "-", options: .regularExpression)
         try write("---\ndescription: likes tabs\n---\n", dir.appendingPathComponent(".claude/projects/\(encoded)/memory/style.md"))
-        try write(#"{"bindings":[{"context":"Chat","bindings":{"ctrl+e":"chat:externalEditor","ctrl+s":null}}]}"#, dir.appendingPathComponent(".claude/keybindings.json"))
+        try write(
+            #"{"bindings":[{"context":"Chat","bindings":{"ctrl+e":"chat:externalEditor","ctrl+s":null}}]}"#,
+            dir.appendingPathComponent(".claude/keybindings.json"))
         let all = ExtensionInventory(home: dir.path).load(.claudeCode)
         let memory = all.filter { $0.kind == .memory }
         #expect(ExtensionInventory.shortName("/a/x", among: ["/a/x", "/b/x"]) == "a/x")
-        #expect(memory.map { "\($0.name)|\($0.origin)" }.sorted() == ["CLAUDE.md|Every project", "CLAUDE.md|my.app only", "style.md|my.app"])
+        #expect(
+            memory.map { "\($0.name)|\($0.origin)" }.sorted() == ["CLAUDE.md|Every project", "CLAUDE.md|my.app only", "style.md|my.app"])
         #expect(memory.first { $0.name == "style.md" }?.detail == "likes tabs")
-        #expect(all.filter { $0.kind == .keybinding }.map { "\($0.name)=\($0.detail)" }.sorted() == ["ctrl+e=chat:externalEditor", "ctrl+s=Turned off"])
+        #expect(
+            all.filter { $0.kind == .keybinding }.map { "\($0.name)=\($0.detail)" }.sorted() == [
+                "ctrl+e=chat:externalEditor", "ctrl+s=Turned off",
+            ])
     }
 }
 
@@ -167,8 +191,11 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let folder = home.appendingPathComponent("it's $(touch nope) \"x\"")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try write("#!/bin/sh\npwd > '\(home.path)/out'\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\" >> '\(home.path)/out'; done\n", home.appendingPathComponent(".local/bin/\(tool)"), mode: 0o755)
-        let script = try AgentLaunch(client: client, folder: folder.path, prompt: prompt, resume: resume).script(tools: AgentTools(home: home.path), in: home.appendingPathComponent("launch"))
+        try write(
+            "#!/bin/sh\npwd > '\(home.path)/out'\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\" >> '\(home.path)/out'; done\n",
+            home.appendingPathComponent(".local/bin/\(tool)"), mode: 0o755)
+        let script = try AgentLaunch(client: client, folder: folder.path, prompt: prompt, resume: resume).script(
+            tools: AgentTools(home: home.path), in: home.appendingPathComponent("launch"))
         #expect(try FileManager.default.attributesOfItem(atPath: script.path)[.posixPermissions] as? Int == 0o700)
         let p = Process()
         p.executableURL = script
@@ -180,7 +207,10 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
         let out = try String(contentsOf: home.appendingPathComponent("out"), encoding: .utf8)
         let lines = out.split(separator: "\n", maxSplits: 1).map(String.init)
         #expect(lines[0].hasSuffix(folder.lastPathComponent))
-        return lines.count > 1 ? lines[1].trimmingCharacters(in: .newlines).components(separatedBy: "]\n[").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) } : []
+        return lines.count > 1
+            ? lines[1].trimmingCharacters(in: .newlines).components(separatedBy: "]\n[").map {
+                $0.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            } : []
     }
 
     @Test func textReachesTheAgentExactly() throws {
@@ -192,10 +222,14 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
     }
 
     @Test func badRequestsAreRefused() throws {
-        let home = try temporary("refuse"), tools = AgentTools(home: home.path)
+        let home = try temporary("refuse")
+        let tools = AgentTools(home: home.path)
         defer { try? FileManager.default.removeItem(at: home) }
         try write("", home.appendingPathComponent(".local/bin/claude"), mode: 0o755)
-        for l in [AgentLaunch(client: .claudeCode, folder: "/nowhere"), .init(client: .claudeCode, folder: ""), .init(client: .claudeDesktop, folder: home.path), .init(client: .claudeCode, folder: home.path, resume: "--dangerous")] {
+        for l in [
+            AgentLaunch(client: .claudeCode, folder: "/nowhere"), .init(client: .claudeCode, folder: ""),
+            .init(client: .claudeDesktop, folder: home.path), .init(client: .claudeCode, folder: home.path, resume: "--dangerous"),
+        ] {
             #expect(throws: ToolError.self) { try l.script(tools: tools, in: home) }
         }
     }
@@ -217,7 +251,9 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
     @Test func theNewCopyReplacesTheOldOnlyAfterItQuits() async throws {
         let dir = try temporary("it's a swap")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let new = dir.appendingPathComponent("build/A.app"), old = dir.appendingPathComponent("Applications/A.app"), opened = dir.appendingPathComponent("opened")
+        let new = dir.appendingPathComponent("build/A.app")
+        let old = dir.appendingPathComponent("Applications/A.app")
+        let opened = dir.appendingPathComponent("opened")
         try write("new", new.appendingPathComponent("v"))
         try write("old", old.appendingPathComponent("v"))
         let opener = dir.appendingPathComponent("open")

@@ -82,7 +82,8 @@ public final class ProcessSampler: @unchecked Sendable {
         var nextMeters: [Int32: Meter] = [:]
         for (pid, i) in all {
             guard let (root, client) = owner(pid) else { continue }
-            var cpu = 0.0, watts = 0.0
+            var cpu = 0.0
+            var watts = 0.0
             if let m = meters[pid], m.started == i.started, now > m.at {
                 let dt = now - m.at
                 cpu = Double(i.cpuNanos &- min(i.cpuNanos, m.cpuNanos)) / 1e9 / dt * 100
@@ -108,7 +109,9 @@ public final class ProcessSampler: @unchecked Sendable {
     }
 
     /// For tests: the memory counted for each of these processes.
-    func readings(_ pids: [Int32]) -> [Int32: UInt64] { Dictionary(uniqueKeysWithValues: pids.compactMap { p in read(p).map { (p, $0.memory) } }) }
+    func readings(_ pids: [Int32]) -> [Int32: UInt64] {
+        Dictionary(uniqueKeysWithValues: pids.compactMap { p in read(p).map { (p, $0.memory) } })
+    }
 
     private func read(_ pid: pid_t) -> Info? {
         var t = proc_taskallinfo()
@@ -127,7 +130,9 @@ public final class ProcessSampler: @unchecked Sendable {
         }
         let started = Double(t.pbsd.pbi_start_tvsec) + Double(t.pbsd.pbi_start_tvusec) / 1e6
         let path: String
-        if let p = paths[pid], p.started == started, p.comm == comm { path = p.path } else {
+        if let p = paths[pid], p.started == started, p.comm == comm {
+            path = p.path
+        } else {
             var buf = [CChar](repeating: 0, count: 4096)
             path = proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : ""
             paths[pid] = (started, comm, path)
@@ -225,11 +230,14 @@ public final class ProcessSampler: @unchecked Sendable {
     /// One value from the environment a process was started with.
     static func environment(_ pid: pid_t, _ name: String) -> String? {
         let start = Array("\(name)=".utf8)
-        return argumentBuffer(pid).split(separator: 0).last { $0.starts(with: start) }.map { String(decoding: $0.dropFirst(start.count), as: UTF8.self) }
+        return argumentBuffer(pid).split(separator: 0).last { $0.starts(with: start) }.map {
+            String(decoding: $0.dropFirst(start.count), as: UTF8.self)
+        }
     }
 
     private static func arguments(_ pid: pid_t) -> [String] {
-        let buf = argumentBuffer(pid), size = buf.count
+        let buf = argumentBuffer(pid)
+        let size = buf.count
         guard size > 4 else { return [] }
         let argc = buf.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
         // Layout: argc, executable path, NUL padding, then argc strings, then the environment.
@@ -254,7 +262,11 @@ public enum ProcessStop {
         return all.filter {
             if $0.root == root { return true }
             var p = $0.ppid
-            for _ in 0..<40 { if p == root { return true }; guard let up = byID[p] else { return false }; p = up.ppid }
+            for _ in 0..<40 {
+                if p == root { return true }
+                guard let up = byID[p] else { return false }
+                p = up.ppid
+            }
             return false
         }
     }

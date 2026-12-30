@@ -15,7 +15,10 @@ public struct Marketplace: Identifiable, Sendable, Hashable, Codable {
     public static let directory = "anthropic-plugin-directory"
     public var isDirectory: Bool { url == Self.directory }
 
-    public init(url: String, name: String) { self.url = url; self.name = name }
+    public init(url: String, name: String) {
+        self.url = url
+        self.name = name
+    }
 
     /// Accepts `owner/repo`, an https address or an SSH address.
     public static func address(_ typed: String) throws -> String {
@@ -24,15 +27,19 @@ public struct Marketplace: Identifiable, Sendable, Hashable, Codable {
         let part = "[A-Za-z0-9_.][A-Za-z0-9_.-]*"
         if s.wholeMatch(of: try Regex("\(part)/\(part)")) != nil { s = "https://github.com/" + s }
         if s.wholeMatch(of: try Regex("git@[A-Za-z0-9.-]+:[A-Za-z0-9_./~-]+")) != nil { return s.hasSuffix(".git") ? s : s + ".git" }
-        guard let c = URLComponents(string: s), c.scheme == "https", let host = c.host, !host.isEmpty, c.user == nil, c.query == nil, c.fragment == nil,
+        guard let c = URLComponents(string: s), c.scheme == "https", let host = c.host, !host.isEmpty, c.user == nil, c.query == nil,
+            c.fragment == nil,
             c.path.split(separator: "/").count >= 2
         else { throw ToolError("Enter a repository, such as owner/repo or https://github.com/owner/repo.") }
-        if host == "github.com", c.path.split(separator: "/").count > 2 { throw ToolError("Use the repository's own address, without a branch or folder.") }
+        if host == "github.com", c.path.split(separator: "/").count > 2 {
+            throw ToolError("Use the repository's own address, without a branch or folder.")
+        }
         return s.hasSuffix(".git") ? s : s + ".git"
     }
 
     public var shortAddress: String {
-        isDirectory ? "Comes with Claude Code" : url.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: ".git", with: "")
+        isDirectory
+            ? "Comes with Claude Code" : url.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: ".git", with: "")
     }
 }
 
@@ -91,7 +98,9 @@ public struct Marketplaces: Sendable {
     public init(home: String? = nil, cache: URL? = nil) {
         self.home = home ?? AgentMonitorCore.home
         tools = AgentTools(home: self.home)
-        self.cache = cache ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AgentMonitor/repositories")
+        self.cache =
+            cache
+            ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AgentMonitor/repositories")
     }
 
     // MARK: Where they are set up
@@ -108,7 +117,9 @@ public struct Marketplaces: Sendable {
         for m in tools.json(.claude, ["plugin", "marketplace", "list", "--json"]) as? [JSON] ?? [] {
             add(m.str("repo").isEmpty ? m.str("url") : m.str("repo"), m.str("name"), .claudeCode)
         }
-        for m in tools.json(.grok, ["plugin", "marketplace", "list", "--json"]) as? [JSON] ?? [] { add(m.str("gitUrl"), m.str("name"), .grokCLI) }
+        for m in tools.json(.grok, ["plugin", "marketplace", "list", "--json"]) as? [JSON] ?? [] {
+            add(m.str("gitUrl"), m.str("name"), .grokCLI)
+        }
         return all.values.sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
 
@@ -186,13 +197,18 @@ public struct Marketplaces: Sendable {
 
     private func git(_ dir: String, _ args: [String]) throws -> Data {
         let safe = ["--git-dir=" + dir, "-c", "core.hooksPath=/dev/null", "-c", "credential.interactive=false"]
-        let r = try Program.run("/usr/bin/git", safe + args, home: home, extra: [
-            // Never stop to ask, and never run a helper named in an address.
-            "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_LFS_SKIP_SMUDGE": "1", "GIT_SSH_COMMAND": "ssh -oBatchMode=yes",
-        ], timeout: 90)
+        let r = try Program.run(
+            "/usr/bin/git", safe + args, home: home,
+            extra: [
+                // Never stop to ask, and never run a helper named in an address.
+                "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https:ssh", "GIT_LFS_SKIP_SMUDGE": "1",
+                "GIT_SSH_COMMAND": "ssh -oBatchMode=yes",
+            ], timeout: 90)
         guard r.status == 0 else {
             let said = String(decoding: r.err, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            if said.contains("could not read Username") || said.contains("not found") { throw ToolError("The repository doesn't exist, or it is private and this Mac isn't signed in to it.") }
+            if said.contains("could not read Username") || said.contains("not found") {
+                throw ToolError("The repository doesn't exist, or it is private and this Mac isn't signed in to it.")
+            }
             throw ToolError(said.isEmpty ? "The repository didn't answer in time." : String(said.prefix(400)))
         }
         return r.out
@@ -225,7 +241,8 @@ public struct Marketplaces: Sendable {
                 default: try installLocally(p, dir)
                 }
             }
-        case .claudeDesktop, .grokBot, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider: throw ToolError("\(c.name) doesn't take plugins from marketplaces.")
+        case .claudeDesktop, .grokBot, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider:
+            throw ToolError("\(c.name) doesn't take plugins from marketplaces.")
         }
     }
 
@@ -250,19 +267,26 @@ public struct Marketplaces: Sendable {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
         // The preview holds only the file list, and git would fetch its files one by one. This gets the same commit whole.
-        let commit = String(decoding: try git(repo, ["rev-parse", "FETCH_HEAD"]), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let commit = String(decoding: try git(repo, ["rev-parse", "FETCH_HEAD"]), as: UTF8.self).trimmingCharacters(
+            in: .whitespacesAndNewlines)
         let whole = temporary.appendingPathComponent("git").path
         _ = try git(whole, ["init", "-q", "--bare"])
         _ = try git(whole, ["fetch", "-q", "--depth", "1", "--no-tags", Marketplace.address(p.repo), commit])
         _ = try git(whole, ["--work-tree=" + work.path, "checkout", "-q", "FETCH_HEAD", "--", p.folder.isEmpty ? "." : p.folder])
         let from = p.folder.isEmpty ? work : work.appendingPathComponent(p.folder)
         let root = work.resolvingSymlinksInPath().path
-        guard from.resolvingSymlinksInPath().path.hasPrefix(root) else { throw ToolError("The plugin's folder points outside its repository.") }
-        guard let files = FileManager.default.enumerator(at: from, includingPropertiesForKeys: nil) else { throw ToolError("The plugin's folder can't be read.") }
+        guard from.resolvingSymlinksInPath().path.hasPrefix(root) else {
+            throw ToolError("The plugin's folder points outside its repository.")
+        }
+        guard let files = FileManager.default.enumerator(at: from, includingPropertiesForKeys: nil) else {
+            throw ToolError("The plugin's folder can't be read.")
+        }
         for case let u as URL in files {
             guard let to = try? FileManager.default.destinationOfSymbolicLink(atPath: u.path) else { continue }
             let end = URL(fileURLWithPath: to, relativeTo: u.deletingLastPathComponent()).standardizedFileURL.path
-            guard end.hasPrefix(from.standardizedFileURL.path + "/") else { throw ToolError("The plugin has a link to a file outside its own folder, so it was not installed.") }
+            guard end.hasPrefix(from.standardizedFileURL.path + "/") else {
+                throw ToolError("The plugin has a link to a file outside its own folder, so it was not installed.")
+            }
         }
         try use(from)
     }

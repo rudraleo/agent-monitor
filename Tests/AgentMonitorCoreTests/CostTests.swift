@@ -19,11 +19,15 @@ import Testing
     private func at(_ minute: Int) -> Double { Parse.date(time(minute))! }
     /// A request with a million new input tokens, which cost $4, unless other tokens are given.
     private func reply(_ id: String, _ minute: Int, input: Int = 1_000_000, write: Int = 0, read: Int = 0, tool: String = "") -> String {
-        let content = tool.isEmpty ? #"{"type":"text","text":"hi"}"# : #"{"type":"tool_use","id":"\#(tool)","name":"Bash","input":{"command":"ls"}}"#
-        return #"{"type":"assistant","timestamp":"\#(time(minute))","cwd":"/w/app","message":{"id":"\#(id)","model":"claude-opus-5-6","content":[\#(content)],"usage":{"input_tokens":\#(input),"cache_creation_input_tokens":\#(write),"cache_read_input_tokens":\#(read),"output_tokens":0}}}"# + "\n"
+        let content =
+            tool.isEmpty ? #"{"type":"text","text":"hi"}"# : #"{"type":"tool_use","id":"\#(tool)","name":"Bash","input":{"command":"ls"}}"#
+        return
+            #"{"type":"assistant","timestamp":"\#(time(minute))","cwd":"/w/app","message":{"id":"\#(id)","model":"claude-opus-5-6","content":[\#(content)],"usage":{"input_tokens":\#(input),"cache_creation_input_tokens":\#(write),"cache_read_input_tokens":\#(read),"output_tokens":0}}}"#
+            + "\n"
     }
     private func total(_ cost: Double, input: Int, output: Int = 0, started: Int = 0, model: String = "claude-opus-5-6[1m]") -> String {
-        #"{"type":"cost-state","sessionId":"x","totalCostUSD":\#(cost),"startTime":\#(Int(at(started)) * 1000),"modelUsage":{"\#(model)":{"inputTokens":\#(input),"outputTokens":\#(output),"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":\#(cost)}}}"# + "\n"
+        #"{"type":"cost-state","sessionId":"x","totalCostUSD":\#(cost),"startTime":\#(Int(at(started)) * 1000),"modelUsage":{"\#(model)":{"inputTokens":\#(input),"outputTokens":\#(output),"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":\#(cost)}}}"#
+            + "\n"
     }
     private func setUp(_ dir: URL) throws -> (Store, Indexer) {
         let store = try Store(url: dir.appendingPathComponent("db/h.sqlite"))
@@ -32,7 +36,8 @@ import Testing
     private func cost(_ s: Store, _ id: String = "s1") throws -> Double? { try s.sessions().first { $0.id == "claudeCode:" + id }?.cost }
 
     @Test func whatTheLogLeavesOutIsAddedOnce() throws {
-        let dir = try folder(), log = dir.appendingPathComponent("p/-w-app/s1.jsonl")
+        let dir = try folder()
+        let log = dir.appendingPathComponent("p/-w-app/s1.jsonl")
         defer { try? FileManager.default.removeItem(at: dir) }
         try add(reply("m1", 1) + total(10, input: 2_000_000, output: 100_000), log)
         let (store, index) = try setUp(dir)
@@ -60,7 +65,8 @@ import Testing
     @Test func aTotalThatMayCoverSomethingElseIsLeftAlone() throws {
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let p = dir.path + "/p/", call = "toolu_0123456789abcdef"
+        let p = dir.path + "/p/"
+        let call = "toolu_0123456789abcdef"
         func file(_ s: String) -> URL { URL(fileURLWithPath: p + s) }
         // A fork, whose total begins with its original's.
         try add(reply("m1", 1, tool: call), file("-w-app/s1.jsonl"))
@@ -83,7 +89,9 @@ import Testing
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
         // The first total already has m2, which is in the log five minutes later. The second misses nothing.
-        try add(reply("m1", 1) + total(8, input: 2_000_000) + reply("m2", 6) + total(8, input: 2_000_000), dir.appendingPathComponent("p/-w-app/s1.jsonl"))
+        try add(
+            reply("m1", 1) + total(8, input: 2_000_000) + reply("m2", 6) + total(8, input: 2_000_000),
+            dir.appendingPathComponent("p/-w-app/s1.jsonl"))
         let (store, index) = try setUp(dir)
         try index.update()
         #expect(try cost(store) == 8)
@@ -96,7 +104,9 @@ import Testing
         let (store, index) = try setUp(dir)
         try index.update()
         // As an older version left it.
-        try store.pool.write { try $0.execute(sql: "DELETE FROM totals; DELETE FROM usage WHERE agent = 'unlogged'; INSERT INTO again SELECT path FROM files") }
+        try store.pool.write {
+            try $0.execute(sql: "DELETE FROM totals; DELETE FROM usage WHERE agent = 'unlogged'; INSERT INTO again SELECT path FROM files")
+        }
         #expect(try cost(store) == 4)
         let next = Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")])
         #expect(try next.update().changed)
@@ -113,7 +123,12 @@ import Testing
         let (store, index) = try setUp(dir)
         try index.update()
         // As it is left when the app ends after the subagent's file was saved, and before the total was compared again.
-        try store.pool.write { try $0.execute(sql: "UPDATE usage SET input = 1000000, cost = 4, listed = 4 WHERE agent = 'unlogged'; INSERT INTO usage SELECT client, 'x', session, 'unlogged', path, ts, model, 1000000, 0, 0, 0, 0, 4, 4, 0, '', '' FROM usage WHERE agent = ''") }
+        try store.pool.write {
+            try $0.execute(
+                sql:
+                    "UPDATE usage SET input = 1000000, cost = 4, listed = 4 WHERE agent = 'unlogged'; INSERT INTO usage SELECT client, 'x', session, 'unlogged', path, ts, model, 1000000, 0, 0, 0, 0, 4, 4, 0, '', '' FROM usage WHERE agent = ''"
+            )
+        }
         #expect(try cost(store) == 12)
         try Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
         #expect(try cost(store) == 8)
@@ -132,7 +147,8 @@ import Testing
     }
 
     @Test func driversOfCost() throws {
-        let dir = try folder(), log = dir.appendingPathComponent("p/-w-app/s1.jsonl")
+        let dir = try folder()
+        let log = dir.appendingPathComponent("p/-w-app/s1.jsonl")
         defer { try? FileManager.default.removeItem(at: dir) }
         let (store, index) = try setUp(dir)
         #expect(try store.costDrivers(since: .distantPast).isEmpty)
@@ -165,16 +181,22 @@ import Testing
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
         func session(_ id: String, _ limits: String) throws {
-            try add(#"{"timestamp":"\#(time(1))","type":"session_meta","payload":{"cwd":"/w/app"}}"# + "\n"
-                + #"{"timestamp":"\#(time(1))","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"# + "\n"
-                + #"{"timestamp":"\#(time(2))","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":200000,"output_tokens":0,"total_tokens":200000},"total_token_usage":{"total_tokens":200000}},"rate_limits":\#(limits)}}"# + "\n",
+            try add(
+                #"{"timestamp":"\#(time(1))","type":"session_meta","payload":{"cwd":"/w/app"}}"# + "\n"
+                    + #"{"timestamp":"\#(time(1))","type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"# + "\n"
+                    + #"{"timestamp":"\#(time(2))","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":200000,"output_tokens":0,"total_tokens":200000},"total_token_usage":{"total_tokens":200000}},"rate_limits":\#(limits)}}"#
+                    + "\n",
                 dir.appendingPathComponent("c/2026/12/25/rollout-2026-12-25T10-00-00-\(id).jsonl"))
         }
-        try session("00000000-0000-0000-0000-000000000001", #"{"primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1800000100}}"#)
+        try session(
+            "00000000-0000-0000-0000-000000000001", #"{"primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1800000100}}"#)
         try session("00000000-0000-0000-0000-000000000002", "null")
         let store = try Store(url: dir.appendingPathComponent("db/h.sqlite"))
         try Indexer(store: store, adapters: [CodexAdapter(root: dir.path + "/c")]).update()
-        func split() throws -> [Double] { let b = try store.billing(since: .distantPast, planSince: nil); return [b.subscription, b.api, b.unknown] }
+        func split() throws -> [Double] {
+            let b = try store.billing(since: .distantPast, planSince: nil)
+            return [b.subscription, b.api, b.unknown]
+        }
         #expect(try split() == [0.4, 0, 0.4])
         try store.pool.write { try $0.execute(sql: "DELETE FROM billing; INSERT INTO again SELECT path FROM files") }
         _ = try Again.look(store)

@@ -52,11 +52,14 @@ public struct PluginContents: Sendable, Hashable {
     /// From the files below a plugin's folder, each path relative to it.
     /// `read` gives the text of the few files whose content matters.
     public init(files: [String], read: (String) -> Data?) {
-        let manifest = [".claude-plugin/plugin.json", "plugin.json", ".cursor-plugin/plugin.json"].first(where: files.contains)
+        let manifest =
+            [".claude-plugin/plugin.json", "plugin.json", ".cursor-plugin/plugin.json"].first(where: files.contains)
             .flatMap { PluginContents.object(read($0)) } ?? [:]
         // Skills count only where agents look for them; repositories keep other copies and examples.
         let named = manifest["skills"] as? [String] ?? [manifest.str("skills")]
-        let roots = Set(["skills"] + named.map { $0.split(separator: "/").filter { $0 != "." }.joined(separator: "/") }).filter { !$0.isEmpty }
+        let roots = Set(["skills"] + named.map { $0.split(separator: "/").filter { $0 != "." }.joined(separator: "/") }).filter {
+            !$0.isEmpty
+        }
         for f in files {
             let parts = f.split(separator: "/").map(String.init)
             guard let last = parts.last, parts.count > 1 else { continue }
@@ -93,7 +96,10 @@ public struct PluginContents: Sendable, Hashable {
         // By path, because this form gives paths relative to the folder even when it is reached through a link.
         guard let e = FileManager.default.enumerator(atPath: base.path) else { return .init() }
         for case let f as String in e {
-            if ["node_modules", ".git", ".venv"].contains((f as NSString).lastPathComponent) { e.skipDescendants(); continue }
+            if ["node_modules", ".git", ".venv"].contains((f as NSString).lastPathComponent) {
+                e.skipDescendants()
+                continue
+            }
             files.append(f)
             if files.count > 20_000 { break }
         }
@@ -142,10 +148,16 @@ public struct MCPServer: Sendable, Hashable {
 enum Redact {
     /// Keys and tokens in forms their makers publish, private keys, passwords in addresses, and values given to a name like "token".
     private static let patterns: [(NSRegularExpression, String)] = [
-        (#"\b(?:sk-(?=[\w-]*\d)[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|glpat-[\w-]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|xai-[A-Za-z0-9]{40,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[\w-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|SG\.[\w-]{20,}\.[\w-]{20,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,})"#, "•••"),
+        (
+            #"\b(?:sk-(?=[\w-]*\d)[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|glpat-[\w-]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|xai-[A-Za-z0-9]{40,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[\w-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|SG\.[\w-]{20,}\.[\w-]{20,}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,})"#,
+            "•••"
+        ),
         (#"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)"#, "•••"),
         (#"(://[^\s/:@"']{0,100}:)[^\s/@"']{3,200}@"#, "$1•••@"),
-        (#"(?i)((?:api[_-]?key|secret|token|passwd|password|access[_-]?key|authorization)(?:\\?["'])?\s{0,3}[:=]\s{0,3}(?:\\?["'])?(?:bearer\s+|basic\s+)?)(?=[A-Za-z+/=_~-]{0,200}\d)(?=[\d+/=_~-]{0,200}[A-Za-z])[\w+/=~-]{20,}"#, "$1•••"),
+        (
+            #"(?i)((?:api[_-]?key|secret|token|passwd|password|access[_-]?key|authorization)(?:\\?["'])?\s{0,3}[:=]\s{0,3}(?:\\?["'])?(?:bearer\s+|basic\s+)?)(?=[A-Za-z+/=_~-]{0,200}\d)(?=[\d+/=_~-]{0,200}[A-Za-z])[\w+/=~-]{20,}"#,
+            "$1•••"
+        ),
     ].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
 
     /// Text without the secrets it can recognise. It can't know every kind.
@@ -168,14 +180,19 @@ enum Redact {
             if arg.contains("://") { return url(arg) }
             if let eq = arg.firstIndex(of: "="), isSecret(String(arg[..<eq])) { return arg[...eq] + "•••" }
             // A long unbroken run of letters and digits is more likely a key than a word.
-            if arg.count >= 32, arg.contains(where: \.isNumber), arg.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) { return "•••" }
+            if arg.count >= 32, arg.contains(where: \.isNumber), arg.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) {
+                return "•••"
+            }
             return arg
         }.joined(separator: " ")
     }
 
     static func url(_ s: String) -> String {
         guard var c = URLComponents(string: s) else { return "address hidden" }
-        if c.user != nil { c.user = nil; c.password = nil }
+        if c.user != nil {
+            c.user = nil
+            c.password = nil
+        }
         let hadQuery = c.query != nil
         c.query = nil
         return (c.string ?? "") + (hadQuery ? "?…" : "")
@@ -194,14 +211,15 @@ public struct ExtensionInventory: Sendable {
     }
 
     public func load(_ client: AgentClient) -> [AgentExtension] {
-        let all = switch client {
-        case .claudeCode: claudeCode()
-        case .claudeDesktop: claudeDesktop()
-        case .grokCLI: grokCLI()
-        case .grokDesktop: grokBuild()
-        case .antigravity: antigravity()
-        case .grokBot, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider: [AgentExtension]()
-        }
+        let all =
+            switch client {
+            case .claudeCode: claudeCode()
+            case .claudeDesktop: claudeDesktop()
+            case .grokCLI: grokCLI()
+            case .grokDesktop: grokBuild()
+            case .antigravity: antigravity()
+            case .grokBot, .codex, .geminiCLI, .openCode, .copilotCLI, .cline, .aider: [AgentExtension]()
+            }
         return all.sorted { ($0.name.lowercased(), $0.path) < ($1.name.lowercased(), $1.path) }
     }
 
@@ -212,7 +230,9 @@ public struct ExtensionInventory: Sendable {
         let settings = json("/.claude/settings.json")
         var out: [AgentExtension] = []
         for p in tools.json(.claude, ["plugin", "list", "--json"]) as? [JSON] ?? [] {
-            let id = p.str("id"), scope = p.str("scope"), at = id.lastIndex(of: "@")
+            let id = p.str("id")
+            let scope = p.str("scope")
+            let at = id.lastIndex(of: "@")
             let market = at.map { String(id[id.index(after: $0)...]) } ?? ""
             let contents = p.str("installPath").isEmpty ? PluginContents() : .installed(at: p.str("installPath"))
             // Built-in plugins have no folder. Those that only add a skill say so.
@@ -245,19 +265,28 @@ public struct ExtensionInventory: Sendable {
         let state = json("/.claude.json")
         out += servers(c, state.obj("mcpServers"), origin: "Every project", path: home + "/.claude.json", actions: [.remove, .copy])
         for (project, v) in state.obj("projects") {
-            out += servers(c, (v as? JSON ?? [:]).obj("mcpServers"), origin: (project as NSString).lastPathComponent + " only", path: project, actions: [.copy])
+            out += servers(
+                c, (v as? JSON ?? [:]).obj("mcpServers"), origin: (project as NSString).lastPathComponent + " only", path: project,
+                actions: [.copy])
         }
         out += markdown(c, .subagent, "/.claude/agents") + markdown(c, .command, "/.claude/commands")
         out += instructions(c, "/.claude/CLAUDE.md", "Every project", "Instructions Claude reads in every session.", offer: true)
-        for f in files("/.claude/rules", ".md") { out += instructions(c, "/.claude/rules/" + f, "Every project", "A rule for every project.") }
+        for f in files("/.claude/rules", ".md") {
+            out += instructions(c, "/.claude/rules/" + f, "Every project", "A rule for every project.")
+        }
         let projects = state.obj("projects").keys.sorted()
-        let named = Dictionary(projects.map { ($0.replacingOccurrences(of: "[^A-Za-z0-9]", with: "-", options: .regularExpression), Self.shortName($0, among: projects)) }, uniquingKeysWith: { a, _ in a })
+        let named = Dictionary(
+            projects.map {
+                ($0.replacingOccurrences(of: "[^A-Za-z0-9]", with: "-", options: .regularExpression), Self.shortName($0, among: projects))
+            }, uniquingKeysWith: { a, _ in a })
         for folder in folders("/.claude/projects") {
             for f in files("/.claude/projects/\(folder)/memory", ".md") {
                 out += instructions(c, "/.claude/projects/\(folder)/memory/\(f)", named[folder] ?? folder, "Saved by Claude.")
             }
         }
-        for p in projects { out += projectFiles(c, p, Self.shortName(p, among: projects), ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"]) }
+        for p in projects {
+            out += projectFiles(c, p, Self.shortName(p, among: projects), ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"])
+        }
         out += keybindings(c, "/.claude/keybindings.json")
         out += hooks(c, "/.claude/settings.json") + self.settings(c, "/.claude/settings.json")
         return out
@@ -266,12 +295,14 @@ public struct ExtensionInventory: Sendable {
     private static let desktop = "/Library/Application Support/Claude"
 
     private func claudeDesktop() -> [AgentExtension] {
-        let c = AgentClient.claudeDesktop, d = Self.desktop
+        let c = AgentClient.claudeDesktop
+        let d = Self.desktop
         var out: [AgentExtension] = []
         for f in folders(d + "/Claude Extensions") {
             let m = json("\(d)/Claude Extensions/\(f)/manifest.json")
             guard !m.isEmpty else { continue }
-            var e = AgentExtension(client: c, kind: .plugin, key: f, name: m.str("display_name").isEmpty ? m.str("name") : m.str("display_name"))
+            var e = AgentExtension(
+                client: c, kind: .plugin, key: f, name: m.str("display_name").isEmpty ? m.str("name") : m.str("display_name"))
             e.detail = m.str("description")
             e.version = m.str("version")
             e.origin = "Desktop extension"
@@ -304,7 +335,8 @@ public struct ExtensionInventory: Sendable {
         }
         out += skills(c, "/.grok/skills", origin: "Yours") + skills(c, "/.agents/skills", origin: "Shared")
         for m in tools.json(.grok, ["mcp", "list", "--json"]) as? [JSON] ?? [] {
-            var e = server(c, m.str("name"), m, origin: m.str("scope") == "user" ? "Every project" : m.str("scope"), path: home + "/.grok/config.toml")
+            var e = server(
+                c, m.str("name"), m, origin: m.str("scope") == "user" ? "Every project" : m.str("scope"), path: home + "/.grok/config.toml")
             e.enabled = m["enabled"] as? Bool
             e.actions = m.str("scope") == "user" ? [.toggle, .remove, .copy] : [.copy]
             out.append(e)
@@ -312,7 +344,8 @@ public struct ExtensionInventory: Sendable {
         // Grok also loads what is set up for other agents.
         for m in found.list("mcpServers") where !out.contains(where: { $0.kind == .mcp && $0.key == m.str("name") }) {
             var e = AgentExtension(client: c, kind: .mcp, key: m.str("name"), name: m.str("name"))
-            e.detail = m.str("transport") == "stdio" ? Redact.arguments(m.str("target").components(separatedBy: " ")) : Redact.url(m.str("target"))
+            e.detail =
+                m.str("transport") == "stdio" ? Redact.arguments(m.str("target").components(separatedBy: " ")) : Redact.url(m.str("target"))
             e.origin = m.str("vendor").isEmpty ? "Borrowed" : "Borrowed from \(m.str("vendor").capitalized)"
             e.path = m.obj("source").str("path")
             out.append(e)
@@ -320,7 +353,9 @@ public struct ExtensionInventory: Sendable {
         out += instructions(c, "/.grok/AGENTS.md", "Every project", "Instructions Grok reads in every session.", offer: true)
         for f in files("/.grok/rules", ".md") { out += instructions(c, "/.grok/rules/" + f, "Every project", "A rule for every project.") }
         out += instructions(c, "/.grok/memory-v2/global/MEMORY.md", "Every project", "Saved by Grok.")
-        for w in folders("/.grok/memory-v2/workspaces") { out += instructions(c, "/.grok/memory-v2/workspaces/\(w)/MEMORY.md", w, "Saved by Grok.") }
+        for w in folders("/.grok/memory-v2/workspaces") {
+            out += instructions(c, "/.grok/memory-v2/workspaces/\(w)/MEMORY.md", w, "Saved by Grok.")
+        }
         let projects = json("/.claude.json").obj("projects").keys.sorted()
         for p in projects { out += projectFiles(c, p, Self.shortName(p, among: projects), ["AGENTS.md"]) }
         for f in files("/.grok/hooks", ".json") { out += hooks(c, "/.grok/hooks/" + f) }
@@ -353,7 +388,9 @@ public struct ExtensionInventory: Sendable {
         }
         out += skills(c, "/.cursor/skills", origin: "Yours") + skills(c, "/.agents/skills", origin: "Shared")
         out += skills(c, "/.cursor/skills-cursor", origin: "Built in", owned: false)
-        out += servers(c, json("/.cursor/mcp.json").obj("mcpServers"), origin: "Every project", path: home + "/.cursor/mcp.json", actions: [.remove, .copy])
+        out += servers(
+            c, json("/.cursor/mcp.json").obj("mcpServers"), origin: "Every project", path: home + "/.cursor/mcp.json",
+            actions: [.remove, .copy])
         out += markdown(c, .subagent, "/.cursor/agents") + markdown(c, .command, "/.cursor/commands") + hooks(c, "/.cursor/hooks.json")
         return out
     }
@@ -405,7 +442,8 @@ public struct ExtensionInventory: Sendable {
         }.sorted()
     }
     private func files(_ path: String, _ suffix: String) -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: home + path)) ?? []).filter { $0.hasSuffix(suffix) && !$0.hasPrefix(".") }.sorted()
+        ((try? FileManager.default.contentsOfDirectory(atPath: home + path)) ?? []).filter { $0.hasSuffix(suffix) && !$0.hasPrefix(".") }
+            .sorted()
     }
     private func modified(_ path: String) -> Date {
         (try? FileManager.default.attributesOfItem(atPath: home + path))?[.modificationDate] as? Date ?? .distantPast
@@ -443,7 +481,8 @@ public struct ExtensionInventory: Sendable {
     private func instructions(_ c: AgentClient, _ path: String, _ origin: String, _ what: String, offer: Bool = false) -> [AgentExtension] {
         instructions(c, at: home + path, origin, what, offer: offer)
     }
-    private func instructions(_ c: AgentClient, at path: String, _ origin: String, _ what: String, offer: Bool = false) -> [AgentExtension] {
+    private func instructions(_ c: AgentClient, at path: String, _ origin: String, _ what: String, offer: Bool = false) -> [AgentExtension]
+    {
         let there = FileManager.default.fileExists(atPath: path)
         guard there || offer else { return [] }
         let text = String(decoding: (there ? FileManager.default.contents(atPath: path) ?? Data() : Data()).prefix(16_384), as: UTF8.self)
@@ -489,7 +528,9 @@ public struct ExtensionInventory: Sendable {
         e.path = path
         return e
     }
-    private func servers(_ c: AgentClient, _ all: JSON, origin: String, path: String, actions: Set<AgentExtension.Action>) -> [AgentExtension] {
+    private func servers(_ c: AgentClient, _ all: JSON, origin: String, path: String, actions: Set<AgentExtension.Action>)
+        -> [AgentExtension]
+    {
         all.map { name, v in
             var e = server(c, name, v as? JSON ?? [:], origin: origin, path: path)
             e.actions = actions
@@ -502,7 +543,7 @@ public struct ExtensionInventory: Sendable {
         let root = json(path)
         var out: [AgentExtension] = []
         func walk(_ v: Any, event: String, matcher: String) {
-            if let list = v as? [Any] { list.forEach { walk($0, event: event, matcher: matcher) } }
+            if let list = v as? [Any] { for x in list { walk(x, event: event, matcher: matcher) } }
             guard let o = v as? JSON else { return }
             let m = o.str("matcher").isEmpty ? matcher : o.str("matcher")
             let run = o.str("command").isEmpty ? o.str("url") : o.str("command")
@@ -530,29 +571,36 @@ public struct ExtensionInventory: Sendable {
     private func settings(_ c: AgentClient, _ path: String, under: String? = nil) -> [AgentExtension] {
         let root = under.map { json(path).obj($0) } ?? json(path)
         guard FileManager.default.fileExists(atPath: home + path) else { return [] }
-        return [file(c, home + path)] + root.map { k, v in
-            var e = AgentExtension(client: c, kind: .setting, key: k, name: k)
-            e.detail = switch v {
-            case _ where Redact.isSecret(k): "Set, value hidden"
-            case let o as JSON where o.keys.contains { $0.count >= 32 || $0.hasPrefix("/") }: "\(o.count) \(o.count == 1 ? "entry" : "entries")"
-            case let o as JSON: o.isEmpty ? "Empty" : o.keys.sorted().prefix(8).joined(separator: ", ")
-            case let l as [Any]: "\(l.count) \(l.count == 1 ? "entry" : "entries")"
-            case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): n.boolValue ? "On" : "Off"
-            case let t as String where t.count > 60 && !t.contains(" ") && !t.contains("://") && !t.hasPrefix("/"): "Set, value hidden"
-            default: Redact.arguments(["\(v)"])
+        return [file(c, home + path)]
+            + root.map { k, v in
+                var e = AgentExtension(client: c, kind: .setting, key: k, name: k)
+                e.detail =
+                    switch v {
+                    case _ where Redact.isSecret(k): "Set, value hidden"
+                    case let o as JSON where o.keys.contains { $0.count >= 32 || $0.hasPrefix("/") }:
+                        "\(o.count) \(o.count == 1 ? "entry" : "entries")"
+                    case let o as JSON: o.isEmpty ? "Empty" : o.keys.sorted().prefix(8).joined(separator: ", ")
+                    case let l as [Any]: "\(l.count) \(l.count == 1 ? "entry" : "entries")"
+                    case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): n.boolValue ? "On" : "Off"
+                    case let t as String where t.count > 60 && !t.contains(" ") && !t.contains("://") && !t.hasPrefix("/"):
+                        "Set, value hidden"
+                    default: Redact.arguments(["\(v)"])
+                    }
+                e.path = home + path
+                return e
             }
-            e.path = home + path
-            return e
-        }
     }
 }
 
 /// The few `name: value` lines at the top of a skill or subagent file.
 enum FrontMatter {
     static func parse(_ text: String) -> [String: String] {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .init(charactersIn: "\r")) }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .init(charactersIn: "\r"))
+        }
         guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return [:] }
-        var out: [String: String] = [:], key = ""
+        var out: [String: String] = [:]
+        var key = ""
         for l in lines[1..<end] {
             if let first = l.first, !first.isWhitespace, let colon = l.firstIndex(of: ":") {
                 key = String(l[..<colon])
@@ -595,7 +643,10 @@ extension MCPServer {
 
     /// Splits on spaces, keeping quoted parts whole.
     static func words(_ s: String) throws -> [String] {
-        var out: [String] = [], word = "", quote: Character?, started = false
+        var out: [String] = []
+        var word = ""
+        var quote: Character?
+        var started = false
         for c in s {
             if let q = quote {
                 if c == q { quote = nil } else { word.append(c) }
@@ -606,7 +657,9 @@ extension MCPServer {
                 if started || !word.isEmpty { out.append(word) }
                 word = ""
                 started = false
-            } else { word.append(c) }
+            } else {
+                word.append(c)
+            }
         }
         guard quote == nil else { throw ToolError("A quote is missing its other half.") }
         return started || !word.isEmpty ? out + [word] : out

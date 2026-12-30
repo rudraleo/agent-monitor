@@ -38,7 +38,8 @@ public enum HookEvent: Sendable, Equatable {
     /// A command may name its agent on a line before the JSON. Without one it is Claude Code's,
     /// or Grok's, which also runs the hooks in Claude Code's settings.
     init?(_ data: Data, now: Date = Date()) {
-        var json = data, client = AgentClient.claudeCode
+        var json = data
+        var client = AgentClient.claudeCode
         if data.first != UInt8(ascii: "{"), let end = data.firstIndex(of: 10) {
             guard let c = AgentClient(rawValue: String(decoding: data[..<end], as: UTF8.self)) else { return nil }
             (client, json) = (c, data[data.index(after: end)...])
@@ -53,14 +54,18 @@ public enum HookEvent: Sendable, Equatable {
         }
         let id = o.str("session_id").isEmpty ? o.str("sessionId") : o.str("session_id")
         guard !id.isEmpty else { return nil }
-        let session = "\(client.rawValue):\(id)", event = o.str("hook_event_name"), kind = o.str("notification_type")
+        let session = "\(client.rawValue):\(id)"
+        let event = o.str("hook_event_name")
+        let kind = o.str("notification_type")
 
         if event == "Notification", AttentionRequest.types.contains(kind) {
             self = .attention(AttentionRequest(session: session, type: kind, message: o.str("message"), at: now))
         } else if event == "PermissionRequest", client == .codex {
             let why = o.obj("tool_input").str("description")
-            self = .attention(AttentionRequest(
-                session: session, type: "permission_prompt", message: why.isEmpty ? "Codex asks to use \(ToolName.short(o.str("tool_name")))" : why, at: now))
+            self = .attention(
+                AttentionRequest(
+                    session: session, type: "permission_prompt",
+                    message: why.isEmpty ? "Codex asks to use \(ToolName.short(o.str("tool_name")))" : why, at: now))
         } else {
             // Claude Code keeps its own list of who is busy, and a subagent's turn is not the session's.
             guard client != .claudeCode, o.str("agent_id").isEmpty, o.str("agent_type").isEmpty else { return nil }
@@ -140,10 +145,16 @@ public final class HookListener: @unchecked Sendable {
         source.setEventHandler {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { return }
-            guard free.wait(timeout: .now() + 2) == .success else { close(client); return }
+            guard free.wait(timeout: .now() + 2) == .success else {
+                close(client)
+                return
+            }
             let arrived = Date()
             readers.async {
-                defer { close(client); free.signal() }
+                defer {
+                    close(client)
+                    free.signal()
+                }
                 // The time counts from here. A busy Mac may start this late, and the message is still there to read.
                 if let e = HookEvent(Self.message(client, until: Date() + 2), now: arrived) { onEvent(e) }
             }
@@ -154,7 +165,8 @@ public final class HookListener: @unchecked Sendable {
 
     /// Whether the message, which may begin with the agent's name on a line of its own, is all there.
     private static func isWhole(_ data: Data) -> Bool {
-        guard data.last(where: { ![9, 10, 13, 32].contains($0) }) == UInt8(ascii: "}"), let start = data.firstIndex(of: UInt8(ascii: "{")) else { return false }
+        guard data.last(where: { ![9, 10, 13, 32].contains($0) }) == UInt8(ascii: "}"), let start = data.firstIndex(of: UInt8(ascii: "{"))
+        else { return false }
         return (try? JSONSerialization.jsonObject(with: data[start...])) != nil
     }
 

@@ -6,7 +6,9 @@ import Testing
 @Test func onlyAgentsWithFilesAreDetected() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("am-here-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
-    func make(_ p: String) throws { try FileManager.default.createDirectory(at: dir.appendingPathComponent(p), withIntermediateDirectories: true) }
+    func make(_ p: String) throws {
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent(p), withIntermediateDirectories: true)
+    }
     try make("")
     #expect(Presence.found(home: dir.path).isEmpty)
     try make(".gemini/antigravity")
@@ -25,8 +27,10 @@ import Testing
     try p.run()
     defer { p.terminate() }
     usleep(200_000)
-    let pid = p.processIdentifier, mine = try #require(ProcessSampler().readings([pid])[pid])
-    let r = try Program.run("/usr/bin/footprint", ["-p", "\(pid)", "-f", "bytes"], home: home, timeout: 20), text = String(decoding: r.out, as: UTF8.self)
+    let pid = p.processIdentifier
+    let mine = try #require(ProcessSampler().readings([pid])[pid])
+    let r = try Program.run("/usr/bin/footprint", ["-p", "\(pid)", "-f", "bytes"], home: home, timeout: 20)
+    let text = String(decoding: r.out, as: UTF8.self)
     let m = try #require(text.firstMatch(of: #/Footprint: (\d+) B/#), "\(text.prefix(300))")
     // Two readings a moment apart, so a page or two may differ.
     #expect(abs(Double(m.1)! - Double(mine)) <= 65536)

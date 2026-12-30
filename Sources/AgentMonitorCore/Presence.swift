@@ -16,7 +16,13 @@ public enum Presence {
         case .geminiCLI: ([".gemini/tmp"], [])
         case .openCode: ([".local/share/opencode"], [])
         case .copilotCLI: ([".copilot"], [])
-        case .cline: ([".cline"] + ["Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium"].map { "Library/Application Support/\($0)/User/globalStorage/saoudrizwan.claude-dev" }, [])
+        case .cline:
+            (
+                [".cline"]
+                    + ["Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium"].map {
+                        "Library/Application Support/\($0)/User/globalStorage/saoudrizwan.claude-dev"
+                    }, []
+            )
         // It leaves a file in each project only, so it is known by its sessions.
         case .aider: ([], [])
         }
@@ -24,10 +30,13 @@ public enum Presence {
 
     /// With a home folder of its own, as in tests, this Mac's apps are not looked at.
     public static func found(home other: String? = nil) -> Set<AgentClient> {
-        let home = other ?? AgentMonitorCore.home, folders = other == nil ? ["/Applications", home + "/Applications"] : [home + "/Applications"]
-        return Set(AgentClient.allCases.filter { c in
-            let t = traces(c)
-            return (t.files.map { home + "/" + $0 } + t.apps.flatMap { a in folders.map { "\($0)/\(a).app" } }).contains(where: FileManager.default.fileExists(atPath:))
-        })
+        let home = other ?? AgentMonitorCore.home
+        let folders = other == nil ? ["/Applications", home + "/Applications"] : [home + "/Applications"]
+        return Set(
+            AgentClient.allCases.filter { c in
+                let t = traces(c)
+                return (t.files.map { home + "/" + $0 } + t.apps.flatMap { a in folders.map { "\($0)/\(a).app" } }).contains(
+                    where: FileManager.default.fileExists(atPath:))
+            })
     }
 }

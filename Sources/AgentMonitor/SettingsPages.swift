@@ -18,9 +18,13 @@ struct PricesPage: View {
                     }
                 }
                 if all.isEmpty { Text("No usage yet.").foregroundStyle(.secondary) }
-            } header: { Text("Models you've used") } footer: {
-                Text("US dollars per million tokens, in the order input, cache write, cache read, output. Changing a price also changes what past requests cost. Your price replaces fast-mode and region adjustments too.")
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            } header: {
+                Text("Models you've used")
+            } footer: {
+                Text(
+                    "US dollars per million tokens, in the order input, cache write, cache read, output. Changing a price also changes what past requests cost. Your price replaces fast-mode and region adjustments too."
+                )
+                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped).frame(height: 460)
@@ -29,10 +33,14 @@ struct PricesPage: View {
     }
     private func load() async { all = await model.query { try $0.prices() } ?? [] }
     private func note(_ p: ModelPrice) -> String {
-        func t(_ v: Price) -> String { [v.input, v.write, v.read, v.output].map { "$" + $0.formatted(.number.precision(.fractionLength(0...4))) }.joined(separator: " · ") }
+        func t(_ v: Price) -> String {
+            [v.input, v.write, v.read, v.output].map { "$" + $0.formatted(.number.precision(.fractionLength(0...4))) }.joined(
+                separator: " · ")
+        }
         if let c = p.custom { return "Your price: \(t(c))" }
         if let k = p.published { return t(k) }
-        return p.recordsOwnCost ? "The agent records its own cost" : "No price, so \(p.requests.formatted()) requests are left out of your totals"
+        return p.recordsOwnCost
+            ? "The agent records its own cost" : "No price, so \(p.requests.formatted()) requests are left out of your totals"
     }
 }
 
@@ -96,19 +104,27 @@ struct ConnectPage: View {
             Section {
                 Toggle(isOn: $includesText) {
                     Text("Include conversations")
-                    Text("Lets the agent search and read prompts, replies, commands and session names from all your projects. What it reads goes to its AI provider.")
+                    Text(
+                        "Lets the agent search and read prompts, replies, commands and session names from all your projects. What it reads goes to its AI provider."
+                    )
                 }
                 ForEach(clients.filter(model.detected.contains)) { c in
                     LabeledContent {
                         Button("Add") { add(c) }.disabled(busy != nil)
                     } label: {
                         Text(c.name)
-                        if let r = results[c] { Text(r.text).foregroundStyle(r.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.secondary)) }
+                        if let r = results[c] {
+                            Text(r.text).foregroundStyle(r.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.secondary))
+                        }
                     }
                 }
-            } header: { Text("Let agents read your history") } footer: {
-                Text("Adds a read-only MCP server, so you can ask an agent what you spent or which session failed most. Without conversations it shares costs, counts, project and tool names. Remove it on the Extensions page.")
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            } header: {
+                Text("Let agents read your history")
+            } footer: {
+                Text(
+                    "Adds a read-only MCP server, so you can ask an agent what you spent or which session failed most. Without conversations it shares costs, counts, project and tool names. Remove it on the Extensions page."
+                )
+                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Command line") {
                 LabeledContent {
@@ -120,7 +136,8 @@ struct ConnectPage: View {
                     Text("agentmon")
                     Text((tool as NSString).abbreviatingWithTildeInPath).textSelection(.enabled)
                 }
-                Text("Try agentmon sessions --sort cost, agentmon usage --by day or agentmon search \"text\". Add --json for scripts.").font(.callout).foregroundStyle(.secondary)
+                Text("Try agentmon sessions --sort cost, agentmon usage --by day or agentmon search \"text\". Add --json for scripts.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped).fixedSize(horizontal: false, vertical: true)
@@ -154,19 +171,27 @@ struct MachinesPage: View {
                         HStack {
                             if model.syncing == m.id { ProgressView().controlSize(.small) }
                             Button("Remove", systemImage: "trash") { removing = m }.labelStyle(.iconOnly).buttonStyle(.borderless)
-                            Toggle("Copy from \(m.label)", isOn: Binding(get: { m.isOn }, set: { model.setMachine(m, on: $0) })).labelsHidden()
+                            Toggle("Copy from \(m.label)", isOn: Binding(get: { m.isOn }, set: { model.setMachine(m, on: $0) }))
+                                .labelsHidden()
                         }
                     } label: {
                         Text(m.label)
                         if let o = model.machineOutcomes[m.id] {
-                            Text(o.problem ?? "Copied \(o.at.formatted(.relative(presentation: .named)))").foregroundStyle(o.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.critical))
-                        } else { Text(m.isOn ? "Waiting to copy" : "Off") }
+                            Text(o.problem ?? "Copied \(o.at.formatted(.relative(presentation: .named)))").foregroundStyle(
+                                o.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.critical))
+                        } else {
+                            Text(m.isOn ? "Waiting to copy" : "Off")
+                        }
                     }
                 }
                 if model.machines.isEmpty { Text("None yet.").foregroundStyle(.secondary) }
-            } header: { Text("Other computers") } footer: {
-                Text("Copies the conversations of Claude Code, Grok, Codex, Antigravity, Gemini CLI and Copilot CLI here over SSH every few minutes, whole and unencrypted, into a folder only you can open. Nothing is installed or changed on the other computer. CPU, memory and \"needs you\" are only known for this Mac.")
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            } header: {
+                Text("Other computers")
+            } footer: {
+                Text(
+                    "Copies the conversations of Claude Code, Grok, Codex, Antigravity, Gemini CLI and Copilot CLI here over SSH every few minutes, whole and unencrypted, into a folder only you can open. Nothing is installed or changed on the other computer. CPU, memory and \"needs you\" are only known for this Mac."
+                )
+                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Add a computer") {
                 TextField("SSH address", text: $host, prompt: Text(verbatim: "me@mini.local"))
@@ -180,9 +205,14 @@ struct MachinesPage: View {
             }
         }
         .formStyle(.grouped).fixedSize(horizontal: false, vertical: true)
-        .confirmationDialog("Remove \(removing?.label ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { m in
+        .confirmationDialog(
+            "Remove \(removing?.label ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { m in
             Button("Remove", role: .destructive) { model.removeMachine(m) }
-        } message: { _ in Text("Its sessions and the copies of its conversations are deleted from this Mac. The other computer keeps its own.") }
+        } message: { _ in
+            Text("Its sessions and the copies of its conversations are deleted from this Mac. The other computer keeps its own.")
+        }
     }
     private func add() {
         var m = Machine()
@@ -201,8 +231,14 @@ struct FunSection: View {
     @AppStorage("sounds") private var sounds = false
     var body: some View {
         Section("Fun") {
-            Toggle(isOn: $companion) { Text("Show Leo"); Text("A lion in the corner that reacts to your agents. Press ⌘B to talk to it.") }
-            Toggle(isOn: $sounds) { Text("Play sounds"); Text("When an agent starts, finishes, fails or needs you.") }
+            Toggle(isOn: $companion) {
+                Text("Show Leo")
+                Text("A lion in the corner that reacts to your agents. Press ⌘B to talk to it.")
+            }
+            Toggle(isOn: $sounds) {
+                Text("Play sounds")
+                Text("When an agent starts, finishes, fails or needs you.")
+            }
         }
     }
 }

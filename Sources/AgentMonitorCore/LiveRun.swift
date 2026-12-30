@@ -31,15 +31,21 @@ public final class LiveRun: @unchecked Sendable {
         guard let path = tools.path(.claude) else { throw ToolError("The claude command is not installed.") }
         try l.check()
         process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"]
+        process.arguments =
+            [
+                "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                "--permission-prompt-tool", "stdio",
+            ]
             + l.options + (l.resume.map { ["--resume", $0] } ?? [])
         process.currentDirectoryURL = URL(fileURLWithPath: l.folder)
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = AgentTools.folders(AgentMonitorCore.home).joined(separator: ":") + ":" + (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+        env["PATH"] =
+            AgentTools.folders(AgentMonitorCore.home).joined(separator: ":") + ":" + (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
         // Left over when the app itself was started from a Claude Code session.
         for k in env.keys where k.hasPrefix("CLAUDE") && k != "CLAUDE_CONFIG_DIR" { env[k] = nil }
         process.environment = env
-        let out = Pipe(), err = Pipe()
+        let out = Pipe()
+        let err = Pipe()
         process.standardInput = input
         process.standardOutput = out
         process.standardError = err
@@ -60,7 +66,10 @@ public final class LiveRun: @unchecked Sendable {
         group.notify(queue: .global()) { [self] in
             process.waitUntilExit()
             let why = String(decoding: errors.suffix(600), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            onEvent(.ended(problem: process.terminationStatus == 0 || process.terminationReason == .uncaughtSignal ? nil : why.isEmpty ? "Claude Code stopped with error \(process.terminationStatus)." : why))
+            onEvent(
+                .ended(
+                    problem: process.terminationStatus == 0 || process.terminationReason == .uncaughtSignal
+                        ? nil : why.isEmpty ? "Claude Code stopped with error \(process.terminationStatus)." : why))
         }
     }
 
@@ -93,7 +102,8 @@ public final class LiveRun: @unchecked Sendable {
         switch o.str("type") {
         case "system": if o.str("subtype") == "init" { onEvent(.started(session: o.str("session_id"))) }
         case "stream_event" where o["parent_tool_use_id"] == nil || o["parent_tool_use_id"] is NSNull:
-            let e = o.obj("event"), d = e.obj("delta")
+            let e = o.obj("event")
+            let d = e.obj("delta")
             if d.str("type") == "text_delta" { onEvent(.text(d.str("text"))) }
             if e.obj("content_block").str("type") == "thinking" { onEvent(.thinking) }
             // Two pieces of text in one turn are separate paragraphs.
@@ -103,11 +113,16 @@ public final class LiveRun: @unchecked Sendable {
                 onEvent(.tool(name: b.str("name"), title: Parse.toolTitle(b.obj("input"))))
             }
         case "user":
-            for b in o.obj("message").list("content") where b.bool("is_error") { onEvent(.toolFailed(Parse.oneLine(Parse.text(b["content"])))) }
+            for b in o.obj("message").list("content") where b.bool("is_error") {
+                onEvent(.toolFailed(Parse.oneLine(Parse.text(b["content"]))))
+            }
         case "control_request":
-            let r = o.obj("request"), id = o.str("request_id")
+            let r = o.obj("request")
+            let id = o.str("request_id")
             guard r.str("subtype") == "can_use_tool" else {
-                return write(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "Not supported here."]])
+                return write([
+                    "type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "Not supported here."],
+                ])
             }
             lock.withLock { asked[id] = r.obj("input") }
             onEvent(.asks(Question(id: id, tool: r.str("tool_name"), detail: EventDetail.pretty(r.obj("input")))))
@@ -116,7 +131,10 @@ public final class LiveRun: @unchecked Sendable {
             lock.withLock { asked[id] = nil }
             onEvent(.withdrawn(id))
         case "result":
-            let why = o.bool("is_error") ? (o.str("result").isEmpty ? (o["errors"] as? [String])?.joined(separator: "\n") ?? "The turn failed." : o.str("result")) : nil
+            let why =
+                o.bool("is_error")
+                ? (o.str("result").isEmpty ? (o["errors"] as? [String])?.joined(separator: "\n") ?? "The turn failed." : o.str("result"))
+                : nil
             onEvent(.turnDone(cost: (o["total_cost_usd"] as? NSNumber)?.doubleValue, problem: why))
         default: break
         }

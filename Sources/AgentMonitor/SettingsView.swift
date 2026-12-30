@@ -30,18 +30,31 @@ struct GeneralPage: View {
             Section("Saved conversations") {
                 Toggle(isOn: $model.keepsConversations) {
                     Text("Keep full conversations")
-                    Text("Saves long prompts, replies and tool results in full, so you can still read them after an agent deletes its own files. Search covers them too. They can include anything an agent read, such as passwords in a file. They stay on this Mac.")
+                    Text(
+                        "Saves long prompts, replies and tool results in full, so you can still read them after an agent deletes its own files. Search covers them too. They can include anything an agent read, such as passwords in a file. They stay on this Mac."
+                    )
                 }
-                Toggle(isOn: Binding(get: { model.encryptsConversations }, set: { on in
-                    changing = true
-                    Task { error = await model.setEncryptsConversations(on); changing = false }
-                })) {
+                Toggle(
+                    isOn: Binding(
+                        get: { model.encryptsConversations },
+                        set: { on in
+                            changing = true
+                            Task {
+                                error = await model.setEncryptsConversations(on)
+                                changing = false
+                            }
+                        })
+                ) {
                     Text("Encrypt the full copies")
-                    Text("The key stays in this Mac's Keychain, so a copy or backup of the file can't be read without it. Searching full text gets slower, and agentmon and agents only see shortened text. Previews of up to 1,500 characters and the agents' own files are not encrypted.")
+                    Text(
+                        "The key stays in this Mac's Keychain, so a copy or backup of the file can't be read without it. Searching full text gets slower, and agentmon and agents only see shortened text. Previews of up to 1,500 characters and the agents' own files are not encrypted."
+                    )
                 }
                 .disabled(changing || model.conversationsAreLocked)
                 if model.conversationsAreLocked {
-                    Text("The full copies are locked: their key could not be read from the Keychain. Open the app again to retry, or delete the copies to start over.").foregroundStyle(Palette.warning)
+                    Text(
+                        "The full copies are locked: their key could not be read from the Keychain. Open the app again to retry, or delete the copies to start over."
+                    ).foregroundStyle(Palette.warning)
                 }
                 LabeledContent("Space used") {
                     HStack {
@@ -71,7 +84,9 @@ struct GeneralPage: View {
                 }
             }
         } message: {
-            Text("This also turns off keeping full conversations. Conversations whose original files are gone will only have shortened text. The agents' own files are not touched.")
+            Text(
+                "This also turns off keeping full conversations. Conversations whose original files are gone will only have shortened text. The agents' own files are not touched."
+            )
         }
     }
 }
@@ -90,7 +105,9 @@ private struct GeneralSection: View {
                 Text("Alerts only work while Agent Monitor is running.")
             }
             if status == .requiresApproval {
-                LabeledContent("macOS is waiting for your approval.") { Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() } }
+                LabeledContent("macOS is waiting for your approval.") {
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                }
             }
             if let error { Text(error).foregroundStyle(Palette.critical) }
             ShortcutRow()
@@ -124,30 +141,39 @@ private struct UpdateSection: View {
     var body: some View {
         Section("Updates") {
             LabeledContent("Version") {
-                Text((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown") + (source.map { ", built \($0.built.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
+                Text(
+                    (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")
+                        + (source.map { ", built \($0.built.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
             }
             LabeledContent {
                 if looking { ProgressView().controlSize(.small) }
                 Button("Check for Updates", action: look).disabled(looking)
             } label: {
                 Text("New versions")
-                if let answer { Text(answer.text).foregroundStyle(answer.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.secondary)) }
+                if let answer {
+                    Text(answer.text).foregroundStyle(answer.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.secondary))
+                }
             }
             Toggle(isOn: Binding(get: { model.looksForUpdates }, set: { model.looksForUpdates = $0 })) {
                 Text("Check once a day")
-                Text("Asks GitHub for the newest version. GitHub sees your IP address, as with any website; nothing about you or your agents is sent.")
+                Text(
+                    "Asks GitHub for the newest version. GitHub sees your IP address, as with any website; nothing about you or your agents is sent."
+                )
             }
             if let source {
                 LabeledContent {
                     if building { ProgressView().controlSize(.small) }
                     Button(building ? "Building…" : "Update and Reopen", action: { update(source) }).disabled(changed != true || building)
                 } label: {
-                    Text(changed == nil ? "Checking the source" : changed! ? "The source is newer than this app" : "Up to date with its source")
+                    Text(
+                        changed == nil
+                            ? "Checking the source" : changed! ? "The source is newer than this app" : "Up to date with its source")
                     Text((source.folder as NSString).abbreviatingWithTildeInPath)
                 }
                 if let error { Text(error).foregroundStyle(Palette.critical).textSelection(.enabled) }
             } else {
-                Text("This copy can't update itself. To update, download the new version and replace the app in Applications.").foregroundStyle(.secondary)
+                Text("This copy can't update itself. To update, download the new version and replace the app in Applications.")
+                    .foregroundStyle(.secondary)
             }
         }
         .task {

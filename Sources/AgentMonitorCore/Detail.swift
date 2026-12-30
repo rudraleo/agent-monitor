@@ -11,7 +11,8 @@ public struct EventDetail: Sendable {
     static func load(_ e: EventRow) -> EventDetail {
         let source = record(e.path, e.offset, e.length)
         let result = e.resultLength > 0 ? record(e.path, e.resultOffset, e.resultLength) : nil
-        var input = e.preview, output = e.result
+        var input = e.preview
+        var output = e.result
         if let source { input = extract(source, for: e) ?? input }
         if let result { output = extractResult(result) ?? output }
         return EventDetail(
@@ -19,8 +20,10 @@ public struct EventDetail: Sendable {
     }
 
     private static func record(_ path: String, _ off: Int64, _ len: Int64) -> JSON? {
-        len == 0 ? nil : LineScanner.read(path: path, offset: off, length: len)
-            .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? JSON }
+        len == 0
+            ? nil
+            : LineScanner.read(path: path, offset: off, length: len)
+                .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? JSON }
     }
 
     /// Lays out a tool's saved arguments; text that is not whole JSON is left as it is.
@@ -46,7 +49,8 @@ public struct EventDetail: Sendable {
             let raw = o.obj("params").obj("update").obj("rawInput")
             if !raw.isEmpty { return pretty(raw) }
             // Codex writes its arguments as JSON inside a string.
-            let p = o.obj("payload"), text = p.str("arguments").isEmpty ? p.str("input") : p.str("arguments")
+            let p = o.obj("payload")
+            let text = p.str("arguments").isEmpty ? p.str("input") : p.str("arguments")
             if !text.isEmpty { return readable(text) }
             // Antigravity batches calls; match this one by its preview.
             return o.list("tool_calls").first { e.preview.hasPrefix(String(Redact.text(Parse.compact($0.obj("args"))).prefix(200))) }
@@ -56,7 +60,9 @@ public struct EventDetail: Sendable {
             // Their previews are put together in different ways, so use the one that matches.
             let a = o.obj("attachment")
             let hook = [a.str("command"), a.str("stdout"), a.str("stderr")].filter { !$0.isEmpty }.joined(separator: "\n")
-            return [hook, o.str("content"), Parse.text(o["error"])].first { !$0.isEmpty && Redact.text($0).hasPrefix(e.preview.prefix(200)) }
+            return [hook, o.str("content"), Parse.text(o["error"])].first {
+                !$0.isEmpty && Redact.text($0).hasPrefix(e.preview.prefix(200))
+            }
         }
         let p = o.obj("payload")
         if !p.isEmpty {

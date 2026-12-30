@@ -32,26 +32,43 @@ struct CommandPalette: View {
             Item(id: "page:\(p.rawValue)", title: p.rawValue, symbol: p.symbol, group: "Pages") { nav.page = p }
         }
         let actions = [
-            Item(id: "start", title: "Start an agent", detail: "New session in the terminal or this app", symbol: "plus.circle", group: "Pages") { nav.launchShown = true },
-            Item(id: "board", title: "Session board", detail: "Sessions by status", symbol: "rectangle.split.3x1", group: "Pages") { nav.showsBoard = true; nav.page = .sessions },
-            Item(id: "settings", title: "Settings", detail: "Login, saved conversations, updates", symbol: "gearshape", group: "Pages") { openSettings() },
+            Item(
+                id: "start", title: "Start an agent", detail: "New session in the terminal or this app", symbol: "plus.circle",
+                group: "Pages"
+            ) { nav.launchShown = true },
+            Item(id: "board", title: "Session board", detail: "Sessions by status", symbol: "rectangle.split.3x1", group: "Pages") {
+                nav.showsBoard = true
+                nav.page = .sessions
+            },
+            Item(id: "settings", title: "Settings", detail: "Login, saved conversations, updates", symbol: "gearshape", group: "Pages") {
+                openSettings()
+            },
         ]
         let sessions = model.live + model.sessions.filter { $0.status == .ended }
         let sessionItems = sessions.map { s in
             Item(
-                id: s.id, title: s.title, detail: "\(s.project) · \(s.status.label)", hidden: "\(s.cwd) \(s.nativeID) \(s.model) \(s.client.name)",
-                symbol: s.client.symbol, tint: s.client.tint, group: "Sessions") { nav.open(session: s.id) }
+                id: s.id, title: s.title, detail: "\(s.project) · \(s.status.label)",
+                hidden: "\(s.cwd) \(s.nativeID) \(s.model) \(s.client.name)",
+                symbol: s.client.symbol, tint: s.client.tint, group: "Sessions"
+            ) { nav.open(session: s.id) }
         }
         if trimmed.isEmpty { return Array(sessionItems.prefix(5)) + pages + actions }
-        let setups = extensions.clients.map { c in
-            Item(id: "setup:\(c.rawValue)", title: "\(c.name) extensions", detail: "Plugins, skills and MCP servers", symbol: c.symbol, tint: c.tint, group: "Extensions") {
-                extensions.selection = .agent(c); nav.page = .extensions
+        let setups =
+            extensions.clients.map { c in
+                Item(
+                    id: "setup:\(c.rawValue)", title: "\(c.name) extensions", detail: "Plugins, skills and MCP servers", symbol: c.symbol,
+                    tint: c.tint, group: "Extensions"
+                ) {
+                    extensions.selection = .agent(c)
+                    nav.page = .extensions
+                }
             }
-        } + extensions.marketplaces.map { m in
-            Item(id: "market:\(m.id)", title: m.name, detail: "Marketplace", symbol: "storefront", group: "Extensions") {
-                extensions.selection = .marketplace(m.id); nav.page = .extensions
+            + extensions.marketplaces.map { m in
+                Item(id: "market:\(m.id)", title: m.name, detail: "Marketplace", symbol: "storefront", group: "Extensions") {
+                    extensions.selection = .marketplace(m.id)
+                    nav.page = .extensions
+                }
             }
-        }
         func find(_ list: [Item], _ limit: Int) -> [Item] {
             Array(QuickFind.rank(list, query: trimmed, title: \.title, detail: { $0.detail + " " + $0.hidden }).prefix(limit))
         }
@@ -73,7 +90,10 @@ struct CommandPalette: View {
                         .onSubmit { run(items) }
                         .onKeyPress(.downArrow) { move(1, items.count) }
                         .onKeyPress(.upArrow) { move(-1, items.count) }
-                        .onKeyPress(.escape) { close(); return .handled }
+                        .onKeyPress(.escape) {
+                            close()
+                            return .handled
+                        }
                 }
                 .font(.title3).padding(14)
                 Divider()
@@ -84,9 +104,14 @@ struct CommandPalette: View {
                                 if i == 0 || items[i - 1].group != item.group {
                                     CardLabel(text: item.group).padding(.leading, 10).padding(.top, i == 0 ? 2 : 8).padding(.bottom, 2)
                                 }
-                                Button { selected = i; run(items) } label: { row(item, isSelected: i == selected) }
-                                    .buttonStyle(.plain).id(item.id)
-                                    .accessibilityAddTraits(i == selected ? .isSelected : [])
+                                Button {
+                                    selected = i
+                                    run(items)
+                                } label: {
+                                    row(item, isSelected: i == selected)
+                                }
+                                .buttonStyle(.plain).id(item.id)
+                                .accessibilityAddTraits(i == selected ? .isSelected : [])
                             }
                         }
                         .padding(8)

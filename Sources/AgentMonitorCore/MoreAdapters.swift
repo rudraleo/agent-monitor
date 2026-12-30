@@ -15,7 +15,8 @@ struct CodexAdapter: TranscriptAdapter {
     }
 
     func parse(_ o: JSON, line: LineScanner.Line, state s: inout FileState, out: Writer) throws {
-        let ts = Parse.date(o.str("timestamp")) ?? s.last, p = o.obj("payload")
+        let ts = Parse.date(o.str("timestamp")) ?? s.last
+        let p = o.obj("payload")
         s.touch(ts)
         switch (o.str("type"), p.str("type")) {
         case ("session_meta", _):
@@ -37,7 +38,9 @@ struct CodexAdapter: TranscriptAdapter {
                 try out.event(.reply, ts: ts, title: Parse.oneLine(text), preview: text, line: line)
             } else if p.str("role") == "user", !text.hasPrefix("<"), !text.hasPrefix("# AGENTS.md") {
                 try prompt(text, ts: ts, line: line, state: &s, out: out)
-            } else { s.ledger.add("Instructions and memory", text.utf8.count) }
+            } else {
+                s.ledger.add("Instructions and memory", text.utf8.count)
+            }
         case ("response_item", "reasoning"):
             let text = p.list("summary").map { $0.str("text") }.joined(separator: "\n\n")
             guard !text.isEmpty else { return }
@@ -45,20 +48,25 @@ struct CodexAdapter: TranscriptAdapter {
             try out.event(.thinking, ts: ts, title: Parse.oneLine(text), preview: text, line: line)
         case ("response_item", "function_call"), ("response_item", "custom_tool_call"), ("response_item", "local_shell_call"):
             let raw = p.str("arguments").isEmpty ? p.str("input") : p.str("arguments")
-            let input = ((try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? JSON) ?? (raw.isEmpty ? p.obj("action") : ["input": raw])
-            let text = Parse.compact(input), name = p.str("name").isEmpty ? "shell" : p.str("name")
+            let input =
+                ((try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? JSON) ?? (raw.isEmpty ? p.obj("action") : ["input": raw])
+            let text = Parse.compact(input)
+            let name = p.str("name").isEmpty ? "shell" : p.str("name")
             s.ledger.add("Tool calls", text.utf8.count)
             // A command is given as a list of words.
             let words = (input["command"] as? [String]).map { $0.joined(separator: " ") }
             try out.event(
                 .tool, ts: ts, title: words.map(Parse.oneLine) ?? Parse.toolTitle(input), preview: text,
-                tool: p.str("namespace").isEmpty ? name : "\(p.str("namespace"))__\(name)", callID: p.str("call_id"), status: "running", line: line)
+                tool: p.str("namespace").isEmpty ? name : "\(p.str("namespace"))__\(name)", callID: p.str("call_id"), status: "running",
+                line: line)
         case ("response_item", "function_call_output"), ("response_item", "custom_tool_call_output"):
             let (text, failed) = Self.output(p["output"])
             s.ledger.add("Tool results", text.utf8.count)
             try out.finish(callID: p.str("call_id"), ts: ts, error: failed, result: text, line: line)
         case ("event_msg", "token_count"):
-            let info = p.obj("info"), last = info.obj("last_token_usage"), total = info.obj("total_token_usage").int("total_tokens")
+            let info = p.obj("info")
+            let last = info.obj("last_token_usage")
+            let total = info.obj("total_token_usage").int("total_tokens")
             // Another computer may use another account.
             let limits = PlanLimit.codex(p.obj("rate_limits"), ts: ts)
             if out.file.machine.isEmpty { for l in limits { try l.save(out.db) } }
@@ -67,8 +75,10 @@ struct CodexAdapter: TranscriptAdapter {
             guard total > 0, !last.isEmpty else { return }
             s.contextTokens = last.int("total_tokens")
             // Cached tokens are counted inside the input, and reasoning inside the output.
-            let read = last.int("cached_input_tokens"), write = last.int("cache_write_input_tokens")
-            let input = max(0, last.int("input_tokens") - read - write), output = last.int("output_tokens")
+            let read = last.int("cached_input_tokens")
+            let write = last.int("cache_write_input_tokens")
+            let input = max(0, last.int("input_tokens") - read - write)
+            let output = last.int("output_tokens")
             let model = s.model.isEmpty ? "codex" : s.model
             // The same count is written again when only the rate limits changed; the running total tells them apart.
             try out.usage(
@@ -87,8 +97,10 @@ struct CodexAdapter: TranscriptAdapter {
 
     /// Only a ChatGPT plan has these limits; with an API key there are none.
     static func onPlan(_ session: String, since: Double, _ db: Database) throws {
-        try db.cachedStatement(sql: "INSERT INTO billing SELECT ?1, ?2, 'subscription' WHERE NOT EXISTS(SELECT 1 FROM billing WHERE session = ?1)")
-            .execute(arguments: [session, since])
+        try db.cachedStatement(
+            sql: "INSERT INTO billing SELECT ?1, ?2, 'subscription' WHERE NOT EXISTS(SELECT 1 FROM billing WHERE session = ?1)"
+        )
+        .execute(arguments: [session, since])
     }
 
     /// Whether a file has a plan's limits. They come with the first request, so little of it is read.
@@ -105,7 +117,10 @@ struct CodexAdapter: TranscriptAdapter {
     /// A prompt is written twice, for the model and for the screen.
     private func prompt(_ text: String, ts: Double, line: LineScanner.Line, state s: inout FileState, out: Writer) throws {
         guard !text.isEmpty else { return }
-        if s.pending.first == text { s.pending = []; return }
+        if s.pending.first == text {
+            s.pending = []
+            return
+        }
         s.pending = [text]
         s.ledger.add("Your prompts", text.utf8.count)
         if s.title.isEmpty { s.title = Parse.oneLine(text) }
@@ -119,7 +134,9 @@ struct CodexAdapter: TranscriptAdapter {
             return (o.str("output"), o.obj("metadata").int("exit_code") != 0)
         }
         for mark in ["Process exited with code ", "Exit code: "] {
-            if let r = text.range(of: mark), let code = Int(text[r.upperBound...].prefix { $0.isNumber || $0 == "-" }) { return (text, code != 0) }
+            if let r = text.range(of: mark), let code = Int(text[r.upperBound...].prefix { $0.isNumber || $0 == "-" }) {
+                return (text, code != 0)
+            }
         }
         return (text, (any as? JSON)?["success"] as? Bool == false)
     }
@@ -152,7 +169,9 @@ struct CursorAdapter: TranscriptAdapter {
     /// The name is the folder's path with a dash for every other character, so which folder it was
     /// takes a look at which ones exist.
     static func folder(named name: String, in root: String = "/") -> String? {
-        func plain(_ s: String) -> String { String(s.unicodeScalars.map { $0.isASCII && CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }) }
+        func plain(_ s: String) -> String {
+            String(s.unicodeScalars.map { $0.isASCII && CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" })
+        }
         func isFolder(_ p: String) -> Bool {
             var dir: ObjCBool = false
             return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue
@@ -197,7 +216,9 @@ struct CursorAdapter: TranscriptAdapter {
                 continue
             }
             var t = b.str("text")
-            if let a = t.range(of: "<user_query>"), let e = t.range(of: "</user_query>"), a.upperBound <= e.lowerBound { t = String(t[a.upperBound..<e.lowerBound]) }
+            if let a = t.range(of: "<user_query>"), let e = t.range(of: "</user_query>"), a.upperBound <= e.lowerBound {
+                t = String(t[a.upperBound..<e.lowerBound])
+            }
             t = t.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { continue }
             let isPrompt = o.str("role") == "user"

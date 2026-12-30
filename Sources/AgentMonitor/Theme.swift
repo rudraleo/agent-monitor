@@ -20,23 +20,27 @@ enum Format {
     static func ms(_ v: Double) -> String {
         if v < 1000 { return "\(Int(v)) ms" }
         if v < 60_000 { return "\((v / 1000).formatted(.number.precision(.fractionLength(1)))) s" }
-        return Duration.milliseconds(Int(min(v, 1e12))).formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))
+        return Duration.milliseconds(Int(min(v, 1e12))).formatted(
+            .units(allowed: [.days, .hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))
     }
     static func model(_ m: String) -> String { m.isEmpty ? "Unknown model" : m.replacingOccurrences(of: "claude-", with: "") }
 }
 
 /// Light, dark, or whatever the Mac uses. Set on the whole app, so every window and the menu bar panel follow it.
 enum Appearance: String, CaseIterable, Identifiable {
-    case system = "System", light = "Light", dark = "Dark"
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
     var id: String { rawValue }
     static let key = "appearance"
 
     @MainActor func apply() {
-        NSApp.appearance = switch self {
-        case .system: nil
-        case .light: NSAppearance(named: .aqua)
-        case .dark: NSAppearance(named: .darkAqua)
-        }
+        NSApp.appearance =
+            switch self {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
     }
     @MainActor static func applySaved() {
         // Pictures don't depend on how this Mac looks.
@@ -198,9 +202,9 @@ struct Pill: View {
             Circle().fill(tint).frame(width: 6, height: 6)
             Text(text).font(.caption2.weight(.medium))
         }
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Capsule().fill(tint.opacity(0.16)))
-            .fixedSize()
+        .padding(.horizontal, 7).padding(.vertical, 2)
+        .background(Capsule().fill(tint.opacity(0.16)))
+        .fixedSize()
     }
 }
 
@@ -208,7 +212,11 @@ struct StatusPill: View {
     let session: SessionRow
     var body: some View {
         Pill(text: session.status == .standby && session.movedTo != nil ? "Moved" : session.status.label, tint: session.status.tint)
-            .help(session.movedTo != nil ? "This conversation was moved to the background and goes on there." : session.statusIsEstimated ? "Estimated from recent file activity; this agent publishes no live status." : "Reported by the agent.")
+            .help(
+                session.movedTo != nil
+                    ? "This conversation was moved to the background and goes on there."
+                    : session.statusIsEstimated
+                        ? "Estimated from recent file activity; this agent publishes no live status." : "Reported by the agent.")
     }
 }
 
@@ -230,7 +238,11 @@ struct ContextBar: View {
 }
 
 enum Range: String, CaseIterable, Identifiable {
-    case hour = "1 hour", day = "24 hours", week = "7 days", month = "30 days", all = "All"
+    case hour = "1 hour"
+    case day = "24 hours"
+    case week = "7 days"
+    case month = "30 days"
+    case all = "All"
     var id: String { rawValue }
     var since: Date {
         switch self {
@@ -263,4 +275,7 @@ struct RangePicker: View {
 }
 
 /// Reloads when the inputs change or when new history has been stored.
-struct ReloadKey<T: Equatable>: Equatable { let input: T; let revision: Int }
+struct ReloadKey<T: Equatable>: Equatable {
+    let input: T
+    let revision: Int
+}

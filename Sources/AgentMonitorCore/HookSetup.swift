@@ -23,7 +23,13 @@ public struct HookSetup: Sendable {
 
     /// Whether the agent has been used on this Mac.
     public func isPresent(_ c: AgentClient) -> Bool {
-        let folder: String? = switch c { case .claudeCode: "/.claude"; case .grokCLI: "/.grok"; case .codex: "/.codex"; default: nil }
+        let folder: String? =
+            switch c {
+            case .claudeCode: "/.claude"
+            case .grokCLI: "/.grok"
+            case .codex: "/.codex"
+            default: nil
+            }
         return folder.map { FileManager.default.fileExists(atPath: home + $0) } ?? false
     }
 
@@ -46,7 +52,9 @@ public struct HookSetup: Sendable {
 
     private static func entry(_ c: AgentClient, _ event: String, _ matcher: String?) -> JSON {
         // Codex allows an interrupt hook three seconds at most.
-        var e: JSON = ["hooks": [["type": "command", "command": command(c), "async": true, "timeout": event == "Interrupt" ? 3 : 5] as JSON]]
+        var e: JSON = [
+            "hooks": [["type": "command", "command": command(c), "async": true, "timeout": event == "Interrupt" ? 3 : 5] as JSON]
+        ]
         if let matcher { e["matcher"] = matcher }
         return e
     }
@@ -58,7 +66,9 @@ public struct HookSetup: Sendable {
         let name = (path as NSString).lastPathComponent
         guard let o = PluginContents.object(d) else { throw ToolError("\(name) is not valid JSON, so it was left alone.") }
         guard let all = o["hooks"] else { return [] }
-        guard let hooks = all as? JSON, hooks[event] == nil || hooks[event] is [Any] else { throw ToolError("The hooks in \(name) have an unexpected form, so it was left alone.") }
+        guard let hooks = all as? JSON, hooks[event] == nil || hooks[event] is [Any] else {
+            throw ToolError("The hooks in \(name) have an unexpected form, so it was left alone.")
+        }
         return hooks[event] as? [Any] ?? []
     }
 
@@ -87,7 +97,8 @@ extension HookSetup {
     // Claude Code tells only its status line how much of the plan is used. This passes that on and
     // then runs the status line that was there, so what the user sees stays the same.
     // The x keeps a line end at the end of the input, which $( ) would drop.
-    private static let before = "i=$(cat; echo x); i=${i%x}; case \"$i\" in *rate_limits*) printf %s \"$i\" | /usr/bin/nc -U -w 2 \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\" >/dev/null 2>&1;; esac; "
+    private static let before =
+        "i=$(cat; echo x); i=${i%x}; case \"$i\" in *rate_limits*) printf %s \"$i\" | /usr/bin/nc -U -w 2 \"$HOME/Library/Application Support/AgentMonitor/hooks.sock\" >/dev/null 2>&1;; esac; "
     private static let pass = "printf %s \"$i\" | { ", end = "\n}"
 
     static func statusLine(wrapping old: String) -> String { old.isEmpty ? before + "true" : before + pass + old + end }
@@ -97,7 +108,9 @@ extension HookSetup {
         let rest = command.dropFirst(before.count)
         if rest == "true" { return "" }
         // Changed by hand since: what was written after our part is kept.
-        guard rest.hasPrefix(pass), rest.hasSuffix(end) else { return rest.contains("$i") ? "i=$(cat; echo x); i=${i%x}; " + rest : String(rest) }
+        guard rest.hasPrefix(pass), rest.hasSuffix(end) else {
+            return rest.contains("$i") ? "i=$(cat; echo x); i=${i%x}; " + rest : String(rest)
+        }
         return String(rest.dropFirst(pass.count).dropLast(end.count))
     }
 
@@ -105,14 +118,17 @@ extension HookSetup {
         guard let d = FileManager.default.contents(atPath: file(.claudeCode)!) else { return [:] }
         guard let o = PluginContents.object(d) else { throw ToolError("settings.json is not valid JSON, so it was left alone.") }
         guard let l = o["statusLine"] else { return [:] }
-        guard let l = l as? JSON, l.str("type") == "command" else { throw ToolError("The status line in settings.json has an unexpected form, so it was left alone.") }
+        guard let l = l as? JSON, l.str("type") == "command" else {
+            throw ToolError("The status line in settings.json has an unexpected form, so it was left alone.")
+        }
         return l
     }
     public var readsLimits: Bool { ((try? line()).map { Self.original($0.str("command")) } ?? nil) != nil }
 
     public func setReadsLimits(_ on: Bool) throws {
         var l = try line()
-        let command = l.str("command"), old = Self.original(command)
+        let command = l.str("command")
+        let old = Self.original(command)
         guard (old != nil) != on else { return }
         let new = on ? Self.statusLine(wrapping: command) : old!
         (l["type"], l["command"]) = ("command", new)
@@ -130,7 +146,8 @@ public enum ProcessPlace {
 
     /// The process that started this one, the one before that, and so on.
     public static func ancestors(_ pid: Int32) -> [Int32] {
-        var out: [Int32] = [], p = pid
+        var out: [Int32] = []
+        var p = pid
         while out.count < 40, let i = info(p), i.pbi_ppid > 1 {
             p = Int32(i.pbi_ppid)
             out.append(p)
@@ -151,11 +168,15 @@ public enum ProcessPlace {
             return isHelper((String(cString: path) as NSString).lastPathComponent, of: program)
         }
     }
-    static func isHelper(_ name: String, of program: String) -> Bool { program.count > 2 && name.lowercased().hasPrefix(program.lowercased() + "-") }
+    static func isHelper(_ name: String, of program: String) -> Bool {
+        program.count > 2 && name.lowercased().hasPrefix(program.lowercased() + "-")
+    }
 
     /// Its terminal, such as "/dev/ttys003".
     public static func terminal(_ pid: Int32) -> String? {
-        guard let i = info(pid), i.e_tdev != 0, i.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: i.e_tdev), S_IFCHR) else { return nil }
+        guard let i = info(pid), i.e_tdev != 0, i.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: i.e_tdev), S_IFCHR) else {
+            return nil
+        }
         let s = String(cString: name)
         return s.isWhole("ttys[0-9]{1,6}") ? "/dev/" + s : nil
     }

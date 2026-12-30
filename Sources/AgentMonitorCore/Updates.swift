@@ -10,9 +10,12 @@ public struct Release: Sendable, Equatable, Codable {
 
     init?(json: Data) {
         guard let o = (try? JSONSerialization.jsonObject(with: json)) as? JSON else { return nil }
-        let tag = o.str("tag_name"), v = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let tag = o.str("tag_name")
+        let v = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         // Only this project's own page is ever opened.
-        guard v.isWhole(#"\d+(\.\d+){1,3}"#), o.str("html_url").hasPrefix(Self.pages), let page = URL(string: o.str("html_url")) else { return nil }
+        guard v.isWhole(#"\d+(\.\d+){1,3}"#), o.str("html_url").hasPrefix(Self.pages), let page = URL(string: o.str("html_url")) else {
+            return nil
+        }
         (version, self.page) = (v, page)
     }
 
@@ -37,7 +40,11 @@ public struct Release: Sendable, Equatable, Codable {
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: r)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else { throw ToolError(code == 403 || code == 429 ? "GitHub is limiting how often it can be asked. Try again in an hour." : "GitHub could not say (error \(code)).") }
+        guard code == 200 else {
+            throw ToolError(
+                code == 403 || code == 429
+                    ? "GitHub is limiting how often it can be asked. Try again in an hour." : "GitHub could not say (error \(code)).")
+        }
         guard let release = Release(json: data) else { throw ToolError("GitHub's answer could not be understood.") }
         return release
     }
