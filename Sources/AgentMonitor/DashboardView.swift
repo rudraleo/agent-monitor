@@ -349,9 +349,11 @@ private struct DashboardSessions: View {
 struct SessionLine: View {
     @Environment(AppModel.self) private var model
     let session: SessionRow
+    /// Elsewhere there is little room, so the agent is only named there if its version is old.
+    var namesAgent = false
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
-            Image(systemName: session.client.symbol).foregroundStyle(session.client.tint).frame(width: 16)
+            AgentIcon(client: session.client)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     if session.mark.pinned {
@@ -369,6 +371,9 @@ struct SessionLine: View {
                     if session.contextTokens > 0 { Text("\(Format.tokens(session.contextTokens)) context").fixedSize() }
                 }
                 .font(.caption).foregroundStyle(.secondary)
+                if namesAgent || model.newerVersion(than: session) != nil {
+                    AgentVersionLabel(session: session).font(.caption).foregroundStyle(.secondary)
+                }
                 if !session.mark.tags.isEmpty { TagRow(tags: session.mark.tags) }
                 ContextBar(session: session)
             }

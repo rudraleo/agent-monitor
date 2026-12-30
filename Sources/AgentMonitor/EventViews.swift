@@ -410,7 +410,7 @@ struct ProcessesView: View {
         Table(nodes, children: \.children) {
             TableColumn("Agent") { n in
                 HStack {
-                    if n.children != nil { Image(systemName: n.client.symbol).foregroundStyle(n.client.tint) }
+                    if n.children != nil { AgentIcon(client: n.client) }
                     Text(n.name).lineLimit(1)
                 }
             }.width(min: 280)

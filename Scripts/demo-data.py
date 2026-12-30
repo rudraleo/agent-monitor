@@ -104,7 +104,7 @@ for back in range(29, 0, -1):
     for _ in range(max(1, round(random.uniform(2, 5) * busy))):
         project = random.choice(list(PROJECTS))
         client, model, window, version = random.choices(
-            [("claudeCode", "claude-opus-5-6", 1000000, "2.1.358"), ("claudeCode", "claude-sonnet-5-6", 1000000, "2.1.358"), ("antigravity", "gemini-4-neon-high", 0, ""),
+            [("claudeCode", "claude-opus-5-6", 1000000, "2.1.358"), ("claudeCode", "claude-sonnet-5-6", 1000000, "2.1.351"), ("antigravity", "gemini-4-neon-high", 0, ""),
              ("grokCLI", "grok-4.7-build", 256000, "")], [55, 22, 12, 11])[0]
         session(client, model, project, random.choice(PROJECTS[project]), midnight + random.uniform(14, 22) * 3600, random.uniform(1500, 9000),
                 random.randint(50, 230), random.randint(60000, 190000), window, agents=random.choice([0, 0, 1, 2]) if client == "claudeCode" else 0, version=version)
@@ -130,7 +130,8 @@ OPEN = [("claudeCode", "claude-opus-5-6", "recipe-box", "Add a shopping list to 
 for i, (client, model, project, title, length, turns, context, window, agents, status, cpu) in enumerate(OPEN):
     quiet = 5 if status == "busy" else 5500 if i == 0 else 400
     job = [{"parkedJobId": "demo"}, {"kind": "bg", "jobId": "demo"}][i] if i < 2 else {}
-    native = session(client, model, project, title, now - length - quiet, length, turns, context, window, "auto" if client == "claudeCode" else "", agents)
+    native = session(client, model, project, title, now - length - quiet, length, turns, context, window, "auto" if client == "claudeCode" else "", agents,
+                     version="" if client != "claudeCode" else "2.1.351" if project == "trail-log" else "2.1.358")
     folder = f"{home}/Projects/{project}"
     root = process(client, "claude" if client == "claudeCode" else "grok", "Agent", folder, cpu, random.randint(380, 620), cpu * .011)
     if status == "busy":

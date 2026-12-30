@@ -87,7 +87,7 @@ struct SessionsView: View {
 
     private func line(_ s: SessionRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            SessionLine(session: s)
+            SessionLine(session: s, namesAgent: true)
             HStack {
                 Text(s.last, format: .relative(presentation: .named))
                 Spacer()
@@ -271,7 +271,8 @@ struct SessionDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack {
+                AgentIcon(client: session.client, size: 22)
                 Text(session.title).font(.title3.weight(.semibold)).lineLimit(1).textSelection(.enabled)
                 MarkButtons(session: session)
                 Spacer()
@@ -418,7 +419,8 @@ struct SessionOverview: View {
                     ("Permissions", recorded(session.permissionMode)), ("Started from", recorded(session.entrypoint)),
                     ("Started", session.started.formatted(date: .abbreviated, time: .shortened)),
                     ("Last activity", session.last.formatted(date: .abbreviated, time: .shortened)),
-                    ("Version", recorded(session.version)), ("Session id", session.nativeID),
+                    ("Version", recorded(session.version) + (model.newerVersion(than: session).map { " (\($0) available)" } ?? "")),
+                    ("Session id", session.nativeID),
                 ] + (model.sessions.first { $0.id == session.parent }.map { [("Came from", $0.title)] } ?? [])
                     + (session.movedTo != nil
                         ? [("Moved", "Goes on in the background")]
