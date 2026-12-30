@@ -86,6 +86,7 @@ do {
         }
         print(String(format: "Indexed in %.1f s, %d failures", Date().timeIntervalSince(t), p.failures.count))
         for (f, e) in p.failures.prefix(5) { print(" ", f, e) }
+        for n in FormatNotice.merged(p.unread + (try store.formatNotices(since: .distantPast))) { print(" ", n.title + ".", n.message) }
     case "status":
         let sampler = ProcessSampler()
         _ = sampler.sample()

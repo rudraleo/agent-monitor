@@ -57,6 +57,28 @@ import WidgetKit
     private(set) var unseenAlerts = 0
     /// The last seven days, checked once a minute.
     private(set) var health: [HealthCheck] = []
+    /// Agents whose files may no longer be read in full, without those the user has hidden.
+    var formatNotices: [FormatNotice] {
+        FormatNotice.merged(missing + progress.unread.filter { $0.at >= Self.formatsSince }).filter { !hiddenNotices.contains($0.id) }
+    }
+    private var missing: [FormatNotice] = []
+    private var hiddenNotices = isTestRun ? [] : UserDefaults.standard.stringArray(forKey: "hiddenFormatNotices") ?? []
+    func hide(_ n: FormatNotice) {
+        hiddenNotices = Array((hiddenNotices + [n.id]).suffix(50))
+        if !Self.isTestRun { UserDefaults.standard.set(hiddenNotices, forKey: "hiddenFormatNotices") }
+    }
+    nonisolated static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
+    /// When this version first ran. What an earlier one couldn't read says nothing about this one.
+    private static let firstRun: Date = {
+        guard !isTestRun else { return .distantPast }
+        let d = UserDefaults.standard
+        if d.string(forKey: "formatsVersion") != version {
+            d.set(version, forKey: "formatsVersion")
+            d.set(Date.now, forKey: "formatsSince")
+        }
+        return d.object(forKey: "formatsSince") as? Date ?? .distantPast
+    }()
+    private static var formatsSince: Date { max(firstRun, .now.addingTimeInterval(-7 * 86400)) }
 
     var keepsConversations = UserDefaults.standard.object(forKey: "keepsConversations") as? Bool ?? true {
         didSet { UserDefaults.standard.set(keepsConversations, forKey: "keepsConversations") }
@@ -527,6 +549,8 @@ import WidgetKit
                 let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
                 let checks = Health.checks(f, open: live, unseen: unseenAlerts)
                 if checks != health { health = checks }
+                let since = Self.formatsSince, m = await query { try $0.formatNotices(since: since) } ?? []
+                if m != missing { missing = m }
             }
             now = ResourceSample(
                 ts: .now, cpu: processes.reduce(0) { $0 + $1.cpu },

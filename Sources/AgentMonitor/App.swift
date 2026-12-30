@@ -141,6 +141,30 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
+/// Says that figures may be missing, on every page, as any of them can show those figures.
+private struct FormatNoticeView: View {
+    var notice: FormatNotice
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(notice.title).font(.callout.weight(.medium))
+                Text(notice.message + " An update of Agent Monitor may fix this.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Hide") { model.hide(notice) }.buttonStyle(.borderless)
+            Button("Report…") { openURL(notice.report(appVersion: AppModel.version)) }
+                .help("Opens a new issue on GitHub with the agent, the versions and what is missing. Nothing is sent until you submit it.")
+            Button("See Updates") { openURL(URL(string: "https://github.com/rudraleo/agent-monitor/releases")!) }
+        }
+        .controlSize(.small)
+        .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
+        .padding(.horizontal, 20).padding(.top, 10)
+    }
+}
+
 struct RootView: View {
     @AppStorage("companion") private var companion = true
     @State private var gaze = Gaze()
@@ -154,6 +178,7 @@ struct RootView: View {
                 Label { Text(e) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning) }
                     .font(.callout).padding(8)
             }
+            ForEach(model.formatNotices) { FormatNoticeView(notice: $0) }
             switch nav.page {
             case .dashboard: DashboardView()
             case .sessions: SessionsView()

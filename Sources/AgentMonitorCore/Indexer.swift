@@ -9,6 +9,8 @@ public final class Indexer: @unchecked Sendable {
         public var changed = false
         /// Files that could not be read this pass, by path.
         public var failures: [String: String] = [:]
+        /// Agents whose newest records gave nothing.
+        public var unread: [FormatNotice] = []
         public init() {}
     }
 
@@ -87,6 +89,7 @@ public final class Indexer: @unchecked Sendable {
             }
         }
         progress.filesLeft = pending.count
+        progress.unread = unread()
         onProgress?(progress)
 
         var spent = 0
@@ -116,7 +119,18 @@ public final class Indexer: @unchecked Sendable {
             }
             progress.filesLeft -= 1
         }
+        progress.unread = unread()
         return progress
+    }
+
+    private func unread() -> [FormatNotice] {
+        FormatNotice.merged(sources.compactMap { f, _ in
+            // Requests an agent makes for itself often leave their tokens out.
+            guard let s = known[f.path]?.state, (s.unread ?? 0) >= FormatCheck.unread, f.agent != ClaudeAdapter.sideCalls else { return nil }
+            // Records that can't be understood have no time either, so the file's own is used.
+            let at = (try? FileManager.default.attributesOfItem(atPath: f.path)[.modificationDate] as? Date) ?? Date(timeIntervalSince1970: s.last)
+            return FormatNotice(client: f.client, signs: [.unread], version: s.version, at: at)
+        })
     }
 
     private func load(_ path: String) throws -> (offset: Int64, state: FileState) {
@@ -162,10 +176,11 @@ public final class Indexer: @unchecked Sendable {
         try store.pool.write { db in
             try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
-            let out = Writer(db: db, file: f, long: long)
+            let out = Writer(db: db, file: f, long: long), before = db.totalChangesCount
             for (i, o) in records.enumerated() {
                 try adapter.parse(o, line: LineScanner.Line(bytes: UnsafeRawBufferPointer(start: nil, count: 0), offset: Int64(i)), state: &state, out: out)
             }
+            if !records.isEmpty, db.totalChangesCount == before { state.unread = records.count }
             adapter.finish(f, state: &state)
             try out.save(state)
             try db.execute(sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)", arguments: [f.path, revision, try JSONEncoder().encode(state)])
@@ -191,8 +206,12 @@ public final class Indexer: @unchecked Sendable {
         let next = try store.pool.write { db -> Int64 in
             let out = Writer(db: db, file: f, long: long)
             let next = try LineScanner.scan(path: f.path, from: start, budget: 32 << 20) { line in
-                guard !adapter.skips(line), let o = line.json() else { return }
+                if adapter.skips(line) { return }
+                // Every record is JSON, so one that isn't says more than one of an unknown kind.
+                guard let o = line.json() else { state.unread = (state.unread ?? 0) + 10; return }
+                let before = db.totalChangesCount
                 try adapter.parse(o, line: line, state: &state, out: out)
+                state.unread = db.totalChangesCount == before ? (state.unread ?? 0) + 1 : 0
             }
             if next > start {
                 adapter.finish(f, state: &state)
