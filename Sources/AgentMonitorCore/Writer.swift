@@ -209,7 +209,8 @@ enum Parse {
         for k in keys {
             if let v = input[k] as? String, !v.isEmpty { return oneLine(v) }
         }
-        return input.values.compactMap { $0 as? String }.first { !$0.isEmpty }.map(oneLine) ?? ""
+        // In the order of the names, as a dictionary has another one each time the app runs.
+        return input.sorted { $0.key < $1.key }.compactMap { $0.value as? String }.first { !$0.isEmpty }.map(oneLine) ?? ""
     }
 
     /// A title from a Claude Code prompt, or nothing if the user did not write it.

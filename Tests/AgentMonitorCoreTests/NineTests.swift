@@ -341,6 +341,11 @@ import Testing
         #expect(c.app.map(\.state) == [.bad] && c.agents.isEmpty)
     }
 
+    @Test func aToolThatIsNotKnownAlwaysHasTheSameTitle() {
+        let input: [String: Any] = ["status": "normal", "display": "render", "caption": "The new screens", "files": ["a.png"]]
+        #expect(Parse.toolTitle(input) == "The new screens")
+    }
+
     @Test func releasesAreComparedByNumberAndOnlyOursAreOpened() throws {
         func r(_ tag: String, _ page: String = "https://github.com/rudraleo/agent-monitor/releases/tag/x") -> Release? { Release(json: Data(#"{"tag_name":"\#(tag)","html_url":"\#(page)"}"#.utf8)) }
         let ten = try #require(r("v0.10.0"))
