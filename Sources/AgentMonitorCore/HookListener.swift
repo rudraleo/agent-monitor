@@ -81,6 +81,20 @@ public final class HookListener: @unchecked Sendable {
         Store.defaultURL.deletingLastPathComponent().appendingPathComponent("hooks.sock").path
     }
 
+    /// Whether the running app takes messages from agents.
+    public static func answers(path: String = HookListener.defaultPath) -> Bool {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return false }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+        let probe = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(probe) }
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(probe, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        } == 0
+    }
+
     private let fd: Int32
     private let path: String
     private let source: DispatchSourceRead

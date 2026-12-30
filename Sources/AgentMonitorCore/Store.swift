@@ -260,6 +260,25 @@ public final class Store: @unchecked Sendable {
             try Unlogged.createTable(db)
             try Again.createTable(db)
         }
+        m.registerMigration("v15") { db in
+            // `next` in `backlog` is how far down looking for risky calls has got.
+            // `deleted` says until when a session's history was deleted, and `gone` which requests and calls went with it.
+            try db.execute(sql: """
+                ALTER TABLE usage ADD COLUMN skill TEXT NOT NULL DEFAULT '';
+                ALTER TABLE usage ADD COLUMN server TEXT NOT NULL DEFAULT '';
+                ALTER TABLE events ADD COLUMN risk TEXT NOT NULL DEFAULT '';
+                ALTER TABLE events ADD COLUMN risk_what TEXT NOT NULL DEFAULT '';
+                CREATE INDEX events_risk ON events(ts) WHERE risk != '';
+                CREATE INDEX events_prompts ON events(session, ts) WHERE kind = 'prompt';
+                CREATE TABLE pulls(session TEXT NOT NULL, url TEXT NOT NULL, name TEXT NOT NULL, ts REAL NOT NULL, path TEXT NOT NULL, PRIMARY KEY(session, url)) WITHOUT ROWID;
+                CREATE TABLE marks(session TEXT PRIMARY KEY, pinned INTEGER NOT NULL, tags TEXT NOT NULL, note TEXT NOT NULL) WITHOUT ROWID;
+                CREATE TABLE deleted(session TEXT PRIMARY KEY, until REAL NOT NULL) WITHOUT ROWID;
+                CREATE TABLE gone(id TEXT PRIMARY KEY) WITHOUT ROWID;
+                CREATE TABLE backlog(name TEXT PRIMARY KEY, next INTEGER NOT NULL) WITHOUT ROWID;
+                INSERT INTO backlog SELECT 'risk', m FROM (SELECT MAX(id) m FROM events) WHERE m IS NOT NULL;
+                INSERT OR IGNORE INTO again SELECT path FROM files WHERE path LIKE '%.jsonl';
+                """)
+        }
         return m
     }
 
@@ -384,7 +403,7 @@ public final class Store: @unchecked Sendable {
             let rows = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT s.*, u.input, u.cached, u.output, u.cost, e.calls, e.errors, e.copied, a.n AS subagents, a.last AS agents_last,
+                    SELECT s.*, m.pinned, m.tags, m.note, u.input, u.cached, u.output, u.cost, e.calls, e.errors, e.copied, a.n AS subagents, a.last AS agents_last,
                       (SELECT b.kind FROM billing b WHERE b.session = s.id ORDER BY b.since DESC LIMIT 1) AS billing,
                       EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.agent = '' AND \(Self.fromProject("p."))) AS in_project,
                       -- The last call copied is from the session it was copied from, and not from that one's own original.
@@ -398,6 +417,7 @@ public final class Store: @unchecked Sendable {
                     LEFT JOIN (SELECT session, SUM(copied = 0) calls, SUM(status = 'error' AND copied = 0) errors,
                                SUM(copied) copied FROM events WHERE kind = 'tool' GROUP BY session) e ON e.session = s.id
                     LEFT JOIN (SELECT session, COUNT(*) n, MAX(last) last FROM agents GROUP BY session) a ON a.session = s.id
+                    LEFT JOIN marks m ON m.session = s.id
                     WHERE s.last >= ? AND (s.model != '' OR e.calls > 0 OR e.copied > 0 OR EXISTS(SELECT 1 FROM events p WHERE p.session = s.id AND p.kind = 'reply')) ORDER BY s.last DESC
                     """, arguments: [since?.timeIntervalSince1970 ?? 0])
             let points = try Self.compactionPoints(db)
@@ -424,7 +444,8 @@ public final class Store: @unchecked Sendable {
             tokensOut: r["output"] ?? 0, cost: r["cost"], toolCalls: r["calls"] ?? 0,
             toolErrors: r["errors"] ?? 0, subagents: r["subagents"] ?? 0, copiedCalls: r["copied"] ?? 0,
             billing: (r["billing"] as String?).flatMap(Billing.init(rawValue:)) ?? .unknown, machine: r["machine"],
-            inProject: r["in_project"] ?? false, parent: r["parent"])
+            inProject: r["in_project"] ?? false, parent: r["parent"],
+            mark: SessionMark(pinned: r["pinned"] ?? false, tags: SessionMark.tags(r["tags"] ?? ""), note: r["note"] ?? ""))
     }
 
     public func context(session: String) throws -> ContextBreakdown? {

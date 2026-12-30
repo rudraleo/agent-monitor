@@ -24,6 +24,14 @@ struct Writer {
     /// Set for agents whose long text is kept while reading.
     var long: LongText?
     final class LongText { var bodies: [Int64: Archive.Body] = [:] }
+    /// Until when this session's history was deleted. What is older is not stored again.
+    let deletedUntil: Double?
+
+    init(db: Database, file: SourceFile, long: LongText? = nil) throws {
+        (self.db, self.file, self.long) = (db, file, long)
+        deletedUntil = try Double.fetchOne(db, sql: "SELECT until FROM deleted WHERE session = ?", arguments: [file.session])
+    }
+    func isDeleted(_ ts: Double) -> Bool { deletedUntil.map { ts <= $0 } ?? false }
 
     static func clip(_ s: String, _ max: Int = 1500) -> String {
         s.utf8.count <= max ? s : String(s.prefix(max)) + "…"
@@ -42,24 +50,29 @@ struct Writer {
         _ kind: EventKind, ts: Double, title: String, preview: String = "", tool: String = "",
         callID: String? = nil, status: String = "", durationMS: Int? = nil, line: LineScanner.Line
     ) throws {
+        if isDeleted(ts) { return }
+        let risk = kind == .tool ? Risk.found(tool: tool, input: preview) : nil
         // The same call can be announced twice; keep the first row and fill in its text.
         // A forked session starts with a copy of its parent's rows, timestamps included. The parent's call may
         // since have been given a later start, so calls are matched by id. Short ids are only unique in one session.
         try db.cachedStatement(
             sql: """
-                INSERT INTO events(session, agent, ts, kind, tool, call_id, title, preview, status, duration_ms, path, off, len, copied)
-                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,
+                INSERT INTO events(session, agent, ts, kind, tool, call_id, title, preview, status, duration_ms, path, off, len, risk, risk_what, copied)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,
                   EXISTS(SELECT 1 FROM events WHERE ts = ?3 AND kind = ?4 AND call_id IS ?6 AND session != ?1 AND copied = 0)
-                  OR (length(?6) >= 16 AND EXISTS(SELECT 1 FROM events WHERE kind = 'tool' AND call_id = ?6 AND tool = ?5 AND session != ?1 AND copied = 0)))
+                  OR (length(?6) >= 16 AND EXISTS(SELECT 1 FROM events WHERE kind = 'tool' AND call_id = ?6 AND tool = ?5 AND session != ?1 AND copied = 0))
+                  OR (length(?6) >= 16 AND EXISTS(SELECT 1 FROM gone WHERE id = ?6)))
                 ON CONFLICT(session, call_id) WHERE call_id IS NOT NULL DO UPDATE SET
                   title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END,
                   preview = CASE WHEN length(excluded.preview) > length(preview) THEN excluded.preview ELSE preview END,
                   kept = 0, tool = CASE WHEN tool = '' THEN excluded.tool ELSE tool END,
+                  risk = CASE WHEN risk = '' THEN excluded.risk ELSE risk END, risk_what = CASE WHEN risk = '' THEN excluded.risk_what ELSE risk_what END,
                   ts = MAX(ts, excluded.ts)
                 """
         ).execute(arguments: [
             file.session, file.agent, ts, kind.rawValue, tool, callID, Self.safe(title, 300),
             Self.safe(preview), status, durationMS, file.path, line.offset, long == nil ? line.length : 0,
+            risk?.kind.rawValue ?? "", risk.map { Self.safe($0.what, 300) } ?? "",
         ])
         if let long, let callID, preview.utf8.count > 1500 { try keep(long, callID) { $0.input = preview } }
     }
@@ -91,26 +104,28 @@ struct Writer {
 
     func usage(
         id: String, ts: Double, model: String, input: Int, write: Int, write1h: Int = 0, read: Int, output: Int,
-        thinking: Int, cost: Double?
+        thinking: Int, cost: Double?, skill: String = "", server: String = ""
     ) throws {
+        if isDeleted(ts) { return }
         // Streaming repeats a message's usage on several rows, and forked sessions
         // copy old rows, so each message counts once, for the oldest session that has it.
         try db.cachedStatement(
             sql: """
-                INSERT INTO usage(client, msg_id, session, agent, path, ts, model, input, cache_write, cache_read, output, thinking, cost, listed, write1h)
-                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE(\(Store.customCost), ?13),?13,?14)
+                INSERT INTO usage(client, msg_id, session, agent, path, ts, model, input, cache_write, cache_read, output, thinking, cost, listed, write1h, skill, server)
+                SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,COALESCE(\(Store.customCost), ?13),?13,?14,?15,?16
+                WHERE NOT EXISTS(SELECT 1 FROM gone WHERE id = ?1 || ':' || ?2)
                 ON CONFLICT(client, msg_id) DO UPDATE SET
                   output = excluded.output, thinking = excluded.thinking, cost = excluded.cost, listed = excluded.listed
                 WHERE excluded.output >= output
                 """
         ).execute(arguments: [
             file.client.rawValue, id, file.session, file.agent, file.path, ts, model, input, write,
-            read, output, thinking, cost, write1h,
+            read, output, thinking, cost, write1h, skill, server,
         ])
     }
 
     func save(_ s: FileState) throws {
-        guard s.last > 0 else { return }
+        guard s.last > 0, !isDeleted(s.last) else { return }
         if file.agent == ClaudeAdapter.sideCalls { return }
         if !file.agent.isEmpty {
             try db.execute(

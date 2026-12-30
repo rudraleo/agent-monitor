@@ -95,6 +95,7 @@ import SwiftUI
         }
         await sheet(dir, "Prices", PricesPage().environment(model).frame(width: 560))
         await sheet(dir, "Connect", ConnectPage().environment(model).frame(width: 560))
+        await sheet(dir, "Self-check", SelfCheckPage().environment(model).frame(width: 560))
         await sheet(dir, "Menu", MenuPanel().environment(model).environment(nav))
         model.showExampleQuestion()
         await sheet(dir, "Menu-needs-you", MenuPanel().environment(model).environment(nav))
@@ -111,9 +112,11 @@ import SwiftUI
         if let e = x.items[.claudeCode]?.first(where: { $0.kind == .memory && $0.name == "MEMORY.md" }) { await sheet(dir, "Edit", TextFileSheet(item: e).environment(x)) }
         await sheet(dir, "Preferences", PreferencesPanel().environment(x).padding(20).frame(width: 760))
         await sheet(dir, "Memory", AgentExtensionsView(client: .claudeCode, kind: .memory).environment(x).frame(width: 900, height: 700))
-        UserDefaults.standard.set(true, forKey: "toolsShowOrder")
+        UserDefaults.standard.set("order", forKey: "toolsBelow")
         nav.page = .tools
         await save(dir, "Tools-order")
+        UserDefaults.standard.set("risky", forKey: "toolsBelow")
+        await save(dir, "Risky")
         nav.page = .sessions
         // AGENTMON_SESSION chooses the session to capture.
         if let s = ProcessInfo.processInfo.environment["AGENTMON_SESSION"] { nav.session = s }

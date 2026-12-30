@@ -153,6 +153,8 @@ struct ClaudeAdapter: TranscriptAdapter {
             if s.titleIsChosen == true { s.title = o.str("customTitle"); s.titleIsGenerated = true }
         case "cost-state":
             if out.file.agent.isEmpty { try Unlogged.save(o, session: out.file.session, path: out.file.path, ts: s.last, out.db) }
+        case "pr-link":
+            if out.file.agent.isEmpty { try Pulls.save(o, session: out.file.session, path: out.file.path, ts: ts ?? s.last, out.db) }
         case "permission-mode":
             s.permissionMode = o.str("permissionMode")
         case "api-request":
@@ -237,10 +239,10 @@ struct ClaudeAdapter: TranscriptAdapter {
         s.contextWindow = Pricing.contextWindow(model: model)
         let u = m.obj("usage")
         s.contextTokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce(0) { $0 + u.int($1) }
-        try usage(u, id: m.str("id"), model: model, ts: ts, out: out)
+        try usage(u, id: m.str("id"), model: model, ts: ts, skill: o.str("attributionSkill"), server: o.str("attributionMcpServer"), out: out)
     }
 
-    private func usage(_ u: JSON, id: String, model: String, ts: Double, out: Writer) throws {
+    private func usage(_ u: JSON, id: String, model: String, ts: Double, skill: String = "", server: String = "", out: Writer) throws {
         let write = u.int("cache_creation_input_tokens")
         let write1h = min(write, u.obj("cache_creation").int("ephemeral_1h_input_tokens"))
         let input = u.int("input_tokens")
@@ -251,7 +253,7 @@ struct ClaudeAdapter: TranscriptAdapter {
             thinking: u.obj("output_tokens_details").int("thinking_tokens"),
             cost: Pricing.cost(
                 model: model, input: input, write5m: write - write1h, write1h: write1h, read: read,
-                output: output, fast: u.str("speed") == "fast", usOnly: u.str("inference_geo") == "us"))
+                output: output, fast: u.str("speed") == "fast", usOnly: u.str("inference_geo") == "us"), skill: skill, server: server)
     }
 
     private func system(_ o: JSON, ts: Double, line: LineScanner.Line, state s: inout FileState, out: Writer) throws {

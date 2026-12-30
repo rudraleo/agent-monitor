@@ -290,6 +290,7 @@ struct SessionLine: View {
             Image(systemName: session.client.symbol).foregroundStyle(session.client.tint).frame(width: 16)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
+                    if session.mark.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
                     Text(session.title).font(.callout.weight(.medium)).lineLimit(1)
                     Spacer(minLength: 6)
                     if session.status != .ended { StatusPill(session: session) }
@@ -300,6 +301,7 @@ struct SessionLine: View {
                     if session.contextTokens > 0 { Text("\(Format.tokens(session.contextTokens)) context").fixedSize() }
                 }
                 .font(.caption).foregroundStyle(.secondary)
+                if !session.mark.tags.isEmpty { TagRow(tags: session.mark.tags) }
                 ContextBar(session: session)
             }
         }

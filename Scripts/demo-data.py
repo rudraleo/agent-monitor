@@ -31,6 +31,8 @@ CALLS = [("Read", lambda: random.choice(FILES)), ("Bash", lambda: random.choice(
 WEIGHTS = [30, 34, 18, 10, 5, 2, 3]
 REPLIES = ["The amounts now round to the nearest quarter.", "All 42 tests pass.", "I found it: the unit was read before it was trimmed.",
            "The list groups items by aisle, and ticked items move to the bottom.", "I'll check how the search index is built first."]
+FOLLOW_UPS = ["Run the tests and fix what fails", "Use the same layout as the search page", "Now do it for the other screens", "Why did you change the client?", "Write a test for this", "Open a pull request"]
+RISKY = [("rm -rf src/legacy", "deletes"), ("git push --force origin main", "history"), ("cat .env", "secrets")]
 message = 0
 
 
@@ -61,6 +63,11 @@ def session(client, model, project, title, start, length, turns, context, window
                    (sid, agent, ts, kind, tool, f"c{message}" if tool else None, title, preview or title, result, status, "accept by rule" if tool else "", ms))
 
     event("", start, "prompt", title)
+    for i, text in enumerate(random.sample(FOLLOW_UPS, 3)):
+        event("", start + length * (.3 + .2 * i), "prompt", text)
+    if client == "claudeCode" and random.random() < .4:
+        number, opened = random.randint(20, 90), start + length * .8
+        db.execute("INSERT INTO pulls VALUES (?,?,?,?,'')", (sid, f"https://github.com/example/{project}/pull/{number}", f"example/{project} #{number}", opened))
     for agent, a, b in workers:
         n = turns if not agent else max(3, turns // 6)
         used = "claude-haiku-5-5" if agent else model
@@ -79,7 +86,13 @@ def session(client, model, project, title, start, length, turns, context, window
             event(agent, ts - 1.5, "tool", text, text, tool, "error" if bad else "ok", random.randint(30, 4200), "1 test failed" if bad else "Done")
             if t % 6 == 5 and not agent:
                 event("", ts, "reply", random.choice(REPLIES))
+    if random.random() < .15:
+        command, risk = random.choice(RISKY)
+        event("", start + length / 2, "tool", command, command, "Bash", "ok", 900, "Done")
+        db.execute("UPDATE events SET risk = ?, risk_what = ? WHERE id = last_insert_rowid()", (risk, command))
     if client == "claudeCode":
+        db.execute("UPDATE usage SET server = 'maps' WHERE session = ? AND rowid % 12 = 0", (sid,))
+        db.execute("UPDATE usage SET skill = 'review' WHERE session = ? AND rowid % 15 = 0", (sid,))
         db.execute("INSERT INTO billing VALUES (?,?,'subscription')", (sid, start))
     return native
 
@@ -151,6 +164,9 @@ for ts in times:
     db.execute("INSERT INTO samples VALUES ('all',?,?,?,?)", (ts, *total))
 for hours, kind, title, body in ((3, "failures", "Fix fractions in ingredient amounts", "5 tool calls failed in 10 minutes"), (26, "needsYou", "Export a trail as GPX", "Claude needs your permission to use Bash")):
     db.execute("INSERT INTO alerts(ts,kind,key,session,title,body,seen) VALUES (?,?,'demo',NULL,?,?,1)", (now - hours * 3600, kind, title, body))
+newest = [r[0] for r in db.execute("SELECT id FROM sessions ORDER BY last DESC LIMIT 4")]
+db.execute("INSERT INTO marks VALUES (?,1,'release,ui','Check the amounts in cups before merging.')", (newest[1],))
+db.execute("INSERT INTO marks VALUES (?,0,'later','')", (newest[3],))
 db.commit()
 print(f"{db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0]} invented sessions")
 

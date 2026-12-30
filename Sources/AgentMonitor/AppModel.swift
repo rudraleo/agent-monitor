@@ -58,9 +58,8 @@ import WidgetKit
     /// The last seven days, checked once a minute.
     private(set) var health: [HealthCheck] = []
     /// Agents whose files may no longer be read in full, without those the user has hidden.
-    var formatNotices: [FormatNotice] {
-        FormatNotice.merged(missing + progress.unread.filter { $0.at >= Self.formatsSince }).filter { !hiddenNotices.contains($0.id) }
-    }
+    var formatNotices: [FormatNotice] { allFormatNotices.filter { !hiddenNotices.contains($0.id) } }
+    var allFormatNotices: [FormatNotice] { FormatNotice.merged(missing + progress.unread.filter { $0.at >= Self.formatsSince }) }
     private var missing: [FormatNotice] = []
     private var hiddenNotices = isTestRun ? [] : UserDefaults.standard.stringArray(forKey: "hiddenFormatNotices") ?? []
     func hide(_ n: FormatNotice) {
@@ -79,6 +78,81 @@ import WidgetKit
         return d.object(forKey: "formatsSince") as? Date ?? .distantPast
     }()
     private static var formatsSince: Date { max(firstRun, .now.addingTimeInterval(-7 * 86400)) }
+
+    // MARK: New versions
+
+    /// Off until someone turns it on, because it asks a server.
+    var looksForUpdates = UserDefaults.standard.bool(forKey: "looksForUpdates") {
+        didSet { if !Self.isTestRun { UserDefaults.standard.set(looksForUpdates, forKey: "looksForUpdates") } }
+    }
+    /// Kept, so it is still shown after the app was opened again.
+    private(set) var newRelease = AppModel.savedRelease() {
+        didSet { if !Self.isTestRun { UserDefaults.standard.set(try? JSONEncoder().encode(newRelease), forKey: "newRelease") } }
+    }
+    private static func savedRelease() -> Release? {
+        guard !isTestRun, let d = UserDefaults.standard.data(forKey: "newRelease"), let r = try? JSONDecoder().decode(Release.self, from: d) else { return nil }
+        return r.isNewer(than: version) ? r : nil
+    }
+    /// One that was hidden is shown again when someone asks.
+    @discardableResult func lookForUpdate(showsHidden: Bool = true) async throws -> Release {
+        let r = try await Release.fetch()
+        if !Self.isTestRun { UserDefaults.standard.set(Date.now, forKey: "lookedForUpdates") }
+        newRelease = r.isNewer(than: Self.version) && (showsHidden || UserDefaults.standard.string(forKey: "hiddenRelease") != r.version) ? r : nil
+        return r
+    }
+    func hide(_ r: Release) {
+        UserDefaults.standard.set(r.version, forKey: "hiddenRelease")
+        newRelease = nil
+    }
+    private func lookForUpdateDaily() async {
+        guard looksForUpdates, !Self.isTestRun, (UserDefaults.standard.object(forKey: "lookedForUpdates") as? Date ?? .distantPast).timeIntervalSinceNow < -86400 else { return }
+        _ = try? await lookForUpdate(showsHidden: false)
+    }
+
+    // MARK: Marks and cleanup
+
+    func togglePin(_ s: SessionRow) {
+        var m = s.mark
+        m.pinned.toggle()
+        setMark(m, s.id)
+    }
+    func setMark(_ m: SessionMark, _ session: String) {
+        // Shown at once; the next look at the history has it too.
+        newMarks[session] = m
+        sessions = withNewMarks(sessions)
+        Task {
+            guard let store else { return }
+            do { try await offMainThrowing { try store.setMark(m, session: session) } } catch { self.error = "This could not be saved: \(error.localizedDescription)" }
+        }
+    }
+    /// Marks set since the app was opened. A list read a moment before one was set still has the old one.
+    @ObservationIgnored private var newMarks: [String: SessionMark] = [:]
+    private func withNewMarks(_ rows: [SessionRow]) -> [SessionRow] {
+        newMarks.isEmpty ? rows : rows.map { s in
+            var s = s
+            s.mark = newMarks[s.id] ?? s.mark
+            return s
+        }
+    }
+    var openSessions: Set<String> { Set(sessions.filter { $0.status != .ended }.map(\.id)) }
+    private(set) var isDeletingHistory = false
+    /// Returns what went wrong, if anything.
+    func deleteHistory(before date: Date) async -> String? {
+        guard let store else { return nil }
+        isDeletingHistory = true
+        defer { isDeletingHistory = false }
+        let keep = openSessions, planSince = account?.assumedFrom
+        do {
+            base = try await offMainThrowing {
+                try store.deleteHistory(before: date, keep: keep)
+                return try store.sessions(planSince: planSince)
+            }
+            newMarks = newMarks.filter { m in base.contains { $0.id == m.key } }
+        } catch { return "The sessions could not all be deleted: \(error.localizedDescription)" }
+        historyChanged()
+        await alertsDidChange()
+        return nil
+    }
 
     var keepsConversations = UserDefaults.standard.object(forKey: "keepsConversations") as? Bool ?? true {
         didSet { UserDefaults.standard.set(keepsConversations, forKey: "keepsConversations") }
@@ -481,6 +555,7 @@ import WidgetKit
             return true
         }
         var counted = -1, countedDay = Date.distantPast
+        var week: WeekSummary?
         var failures: [String: Int] = [:], loops: [String: LoopSign] = [:]
         while !Task.isCancelled {
             await pause()
@@ -521,8 +596,9 @@ import WidgetKit
                         try? store.failures(since: now.addingTimeInterval(-AlertSettings.failureWindow)),
                         try? store.loops(since: now.addingTimeInterval(-AlertSettings.failureWindow)))
             }
-            if sessions != result.0.sessions {
-                sessions = result.0.sessions
+            let joined = withNewMarks(result.0.sessions)
+            if sessions != joined {
+                sessions = joined
                 noticeChanges()
                 let w = sessions.filter { $0.status == .working }.count, a = sessions.filter { $0.status == .needsYou }.count
                 if w != working { working = w }
@@ -540,9 +616,14 @@ import WidgetKit
                 self.base = await offMain { (try? store.sessions(planSince: account?.assumedFrom)) ?? base }
                 historyChanged()
             }
+            var risks: [RiskRow] = []
+            if alertSettings.enabled.contains(.risky) { risks = await query { try $0.risks(since: .now.addingTimeInterval(-AlertSettings.failureWindow)) } ?? [] }
+            // From nine in the morning of the week's first day.
+            if alertSettings.enabled.contains(.weekly), historyIsCurrent, Calendar.current.component(.hour, from: .now) >= 9, due("week", 900) { week = await query { try $0.lastWeek() } ?? nil }
+            if due("update", 3600) { Task { await lookForUpdateDaily() } }
             let readings = AlertEngine.readings(
                 sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
-                failures: failures, loops: loops, budgets: budgets, limits: limits, historyIsCurrent: historyIsCurrent)
+                failures: failures, loops: loops, budgets: budgets, limits: limits, risks: risks, week: week, historyIsCurrent: historyIsCurrent)
             await fire(engine.evaluate(readings, settings: alertSettings))
             if due("health", 60) {
                 await checkHooks()

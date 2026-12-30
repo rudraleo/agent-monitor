@@ -10,7 +10,7 @@ import Testing
         deinit { try? FileManager.default.removeItem(at: dir) }
         func add(_ session: String, _ client: AgentClient, _ cwd: String, branch: String = "", cost: Double, at: Date) throws {
             try store.pool.write { db in
-                let f = SourceFile(client: client, path: "/x/\(session)", nativeID: session), out = Writer(db: db, file: f)
+                let f = SourceFile(client: client, path: "/x/\(session)", nativeID: session), out = try Writer(db: db, file: f)
                 var s = FileState()
                 (s.cwd, s.branch, s.title, s.model) = (cwd, branch, session, "m")
                 s.touch(at.timeIntervalSince1970)

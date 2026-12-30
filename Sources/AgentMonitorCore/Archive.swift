@@ -206,6 +206,9 @@ public final class Archive: @unchecked Sendable {
         }
     }
 
+    /// Gives the space of what was removed back.
+    func shrink() throws { try queue.vacuum() }
+
     func removeAll() throws {
         try queue.write {
             try $0.execute(sql: "DELETE FROM bodies")

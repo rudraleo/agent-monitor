@@ -81,6 +81,9 @@ public struct WebhookMessage: Equatable, Sendable {
         body = a.kind == .needsYou ? "It is waiting for a permission or an answer." : a.body
         // These name a command, a file, a folder or another session.
         if a.kind == .loop { body = "It keeps making the same call, or editing the same file, while calls fail." }
+        if a.kind == .risky { body = "\(a.body.prefix { $0 != ":" }). Open Agent Monitor to see the call." }
+        // The second line names projects.
+        if a.kind == .weekly, !includesNames { body = String(a.body.prefix { $0 != "\n" }) }
         if a.kind == .clash {
             if !includesNames { title = "Two agents are working in the same folder" }
             body = "Each can overwrite the other's changes."

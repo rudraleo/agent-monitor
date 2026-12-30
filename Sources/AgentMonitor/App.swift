@@ -178,6 +178,7 @@ struct RootView: View {
                 Label { Text(e) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning) }
                     .font(.callout).padding(8)
             }
+            if let r = model.newRelease { ReleaseNoticeView(release: r) }
             ForEach(model.formatNotices) { FormatNoticeView(notice: $0) }
             switch nav.page {
             case .dashboard: DashboardView()

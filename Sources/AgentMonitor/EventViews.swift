@@ -235,7 +235,8 @@ struct ToolsView: View {
     @Environment(Navigation.self) private var nav
     @AppStorage("toolsRange") private var range: Range = .week
     @State private var stats: [ToolStat] = []
-    @AppStorage("toolsShowOrder") private var showsOrder = false
+    enum Below: String { case calls, order, risky }
+    @AppStorage("toolsBelow") private var below = Below.calls
 
     var body: some View {
         @Bindable var nav = nav
@@ -249,12 +250,15 @@ struct ToolsView: View {
             VSplitView {
                 ToolTable(stats: stats, selection: $nav.tool).frame(minHeight: 200)
                 VStack(alignment: .leading, spacing: 10) {
-                    Picker("Below", selection: $showsOrder) {
-                        Text("Calls").tag(false)
-                        Text("What comes before and after").tag(true)
+                    Picker("Below", selection: $below) {
+                        Text("Calls").tag(Below.calls)
+                        Text("What comes before and after").tag(Below.order)
+                        Text("Risky actions").tag(Below.risky)
                     }
                     .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
-                    if showsOrder, let tool = nav.tool ?? stats.first?.name {
+                    if below == .risky {
+                        RisksView(since: range.since)
+                    } else if below == .order, let tool = nav.tool ?? stats.first?.name {
                         ToolOrderView(tool: tool, since: range.since)
                     } else {
                         EventFeed(tool: nav.tool, kinds: [.tool], showsSession: true).id(nav.tool)
@@ -281,6 +285,8 @@ struct UsageView: View {
     @State private var rows: [UsageGroup] = []
     @State private var split = BillingSplit()
     @State private var drivers: [CostDriver] = []
+    @State private var prompts: [PromptCost] = []
+    @State private var addons: [AddonCost] = []
     // The range the loaded figures belong to.
     @State private var from = Date.distantPast
     @State private var bucket = 86400.0
@@ -299,6 +305,12 @@ struct UsageView: View {
             BillingPanel(split: split)
             HStack(alignment: .top, spacing: 14) { BudgetsPanel(); LimitsPanel() }
             if !drivers.isEmpty { CostDriversPanel(drivers: drivers) }
+            if !prompts.isEmpty || !addons.isEmpty {
+                HStack(alignment: .top, spacing: 14) {
+                    if !prompts.isEmpty { PromptsPanel(prompts: prompts) }
+                    if !addons.isEmpty { AddonsPanel(addons: addons).frame(maxWidth: prompts.isEmpty ? .infinity : 420) }
+                }
+            }
             if series.isEmpty { Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60) } else { UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric) }
             HStack {
                 Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
@@ -330,6 +342,8 @@ struct UsageView: View {
             (series, from, bucket) = (loaded, since, r.bucket)
             rows = await model.query { try $0.usage(since: r.since, by: g) } ?? []
             drivers = await model.query { try $0.costDrivers(since: since) } ?? []
+            prompts = await model.query { try $0.prompts(since: since, limit: 6).filter { ($0.cost ?? 0) >= 0.01 } } ?? []
+            addons = await model.query { try $0.addons(since: since) } ?? []
             let planSince = model.account?.assumedFrom
             split = await model.query { try $0.billing(since: r.since, planSince: planSince) } ?? BillingSplit()
         }

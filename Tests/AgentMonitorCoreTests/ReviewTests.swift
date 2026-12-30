@@ -177,7 +177,7 @@ import Testing
         let store = try Store(url: dir.appendingPathComponent("h.sqlite"))
         try store.pool.write { db in
             for c in ["/a/app", "/b/app", "/c/web"] {
-                let w = Writer(db: db, file: SourceFile(client: .codex, path: c, nativeID: c))
+                let w = try Writer(db: db, file: SourceFile(client: .codex, path: c, nativeID: c))
                 var s = FileState()
                 (s.cwd, s.branch, s.model) = (c, "main", "m")
                 s.touch(1000)
