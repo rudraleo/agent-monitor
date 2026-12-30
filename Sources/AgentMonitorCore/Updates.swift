@@ -30,21 +30,7 @@ public struct Release: Sendable, Equatable, Codable {
     }
 
     public static func fetch() async throws -> Release {
-        var r = URLRequest(url: latest, timeoutInterval: 15)
-        r.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        // Says which program asks and nothing else: no version, no identifier.
-        r.setValue("AgentMonitor", forHTTPHeaderField: "User-Agent")
-        let c = URLSessionConfiguration.ephemeral
-        c.httpShouldSetCookies = false
-        let session = URLSession(configuration: c)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: r)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else {
-            throw ToolError(
-                code == 403 || code == 429
-                    ? "GitHub is limiting how often it can be asked. Try again in an hour." : "GitHub could not say (error \(code)).")
-        }
+        let data = try await Online.get(latest, from: "GitHub", accept: "application/vnd.github+json")
         guard let release = Release(json: data) else { throw ToolError("GitHub's answer could not be understood.") }
         return release
     }

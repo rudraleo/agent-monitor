@@ -1,7 +1,7 @@
 import Foundation
 
-/// Which version of each agent is the newest this Mac knows of. Nothing is asked for over the network and no agent is run:
-/// it is what is installed, or a newer one that a session has recorded.
+/// Which version of each agent is the newest this Mac knows of: what is installed, a newer one that a session has recorded,
+/// or, if someone turned that on, what npm says. No agent is run to find out.
 public enum AgentVersions {
     public static func isNewer(_ a: String, than b: String) -> Bool {
         a.compare(b, options: .numeric) == .orderedDescending && isVersion(a)
@@ -18,6 +18,46 @@ public enum AgentVersions {
     private static let commands: [AgentClient: String] = [
         .claudeCode: "claude", .codex: "codex", .copilotCLI: "copilot", .openCode: "opencode",
     ]
+
+    // MARK: Asking npm
+
+    /// The name each agent is published under. All come out there at the same time as elsewhere.
+    static let packages: [AgentClient: String] = [
+        .claudeCode: "@anthropic-ai/claude-code", .codex: "@openai/codex", .copilotCLI: "@github/copilot", .openCode: "opencode-ai",
+    ]
+    public static func isPublished(_ c: AgentClient) -> Bool { packages[c] != nil }
+
+    static func address(_ package: String) -> URL {
+        URL(string: "https://registry.npmjs.org/-/package/\(package.replacingOccurrences(of: "/", with: "%2f"))/dist-tags")!
+    }
+
+    /// Asks about the given agents only. What could not be found out is left out, unless that is everything.
+    public static func online(_ clients: Set<AgentClient>, home: String? = nil) async throws -> [AgentClient: String] {
+        let settings = (try? Data(contentsOf: URL(fileURLWithPath: (home ?? AgentMonitorCore.home) + "/.claude/settings.json")))
+            .flatMap(PluginContents.object)
+        let isStable = settings?.str("autoUpdatesChannel") == "stable"
+        var found: [AgentClient: String] = [:]
+        var problem: Error?
+        for (client, package) in packages where clients.contains(client) {
+            do {
+                let data = try await Online.get(address(package), from: "npm")
+                guard let v = published(data, isStable: isStable && client == .claudeCode) else {
+                    throw ToolError("npm's answer could not be understood.")
+                }
+                found[client] = v
+            } catch { problem = error }
+        }
+        if found.isEmpty, let problem { throw problem }
+        return found
+    }
+
+    /// The version most people get. Claude Code has a slower one too, for those who chose it in its settings.
+    static func published(_ data: Data, isStable: Bool = false) -> String? {
+        guard let tags = PluginContents.object(data) else { return nil }
+        return [isStable ? tags.str("stable") : "", tags.str("latest")].first { $0.isWhole(#"\d+\.\d+\.\d+"#) }
+    }
+
+    // MARK: What is installed
 
     public static func installed(folders: [String]? = nil) -> [AgentClient: String] {
         commands.compactMapValues { command in

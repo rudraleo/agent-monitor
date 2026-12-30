@@ -46,7 +46,7 @@ The projects and figures in these pictures are invented. `Scripts/screenshots.sh
 ## Privacy
 
 There is no account, analytics or server, and what the app reads stays on your Mac by default. Data leaves it only through things you
-turn on or start yourself: checking for updates, which asks GitHub for the newest version and sends nothing about you, webhooks, marketplaces and installs, agents you run from the app, and agents you connect to its reports.
+turn on or start yourself: checking for updates, which asks GitHub for the newest version and sends nothing about you, checking the agents' versions, which asks npm about the agents you use, webhooks, marketplaces and installs, agents you run from the app, and agents you connect to its reports.
 The app's database holds text from your conversations, so treat it as you would the agents' own files.
 
 Passwords, keys and tokens in a usual form are hidden before text is saved. No list of patterns finds every secret, and the agents' own files,
@@ -242,7 +242,7 @@ Each prompt carries everything up to the next one, so subagents and waiting for 
 each with the cost of the work since the one before. Later work can't be told apart, so it has a line of its own.
 
 Each session shows its agent, with the icon of the agent's app if that is on this Mac, and its version. When this Mac knows of a newer one, because it is installed or another session
-ran it, the session says so. An open session keeps the version it was started with, so close and resume it to change. Nothing is asked for online. Antigravity and Grok CLI sessions have no version the app can read.
+ran it, the session says so. An open session keeps the version it was started with, so close and resume it to change. Settings > General can also ask npm once a day for the newest version of the agents you use. That is off to begin with. Claude Code's stable channel is followed if its settings choose it. Antigravity and Grok CLI sessions have no version the app can read.
 
 Pin a session to keep it at the top, and give it tags or a note with the button beside its title. Search finds both. Settings > General deletes sessions not used since a date you choose; pinned
 and open ones stay, and so do the agents' own files. Settings > Self-Check shows which agents were found and whether everything works, as text you can put in a bug report; `agentmon check` prints it.
