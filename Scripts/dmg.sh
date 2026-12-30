@@ -16,6 +16,7 @@ fi
 STAMP=(--timestamp)
 [ "$SIGN_IDENTITY" != "-" ] || STAMP=(--timestamp=none)
 
+STARTED="$(date +%s)"
 SDK="$(xcrun --sdk macosx --show-sdk-version)" # see bundle.sh
 BUILD=(-c release --scratch-path .build/dmg --arch arm64 --arch x86_64
        -Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker "$SDK")
@@ -33,6 +34,7 @@ mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/AgentMonitor" "$BIN/agentmon" "$APP/Contents/MacOS/"
 strip -S -x "$APP/Contents/MacOS/"* # debug details name folders on the Mac that built it
 cp Resources/Info.plist "$APP/Contents/"
+Scripts/stamp.sh "$APP" "$STARTED"
 cp Resources/AppIcon.icns LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
 Scripts/extras.sh "$APP" "$BIN" "$SIGN_IDENTITY" --options runtime "${STAMP[@]}"
 codesign --force --options runtime "${STAMP[@]}" --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/agentmon"

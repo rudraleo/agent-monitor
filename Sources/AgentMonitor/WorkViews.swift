@@ -276,7 +276,7 @@ struct SelfCheckPage: View {
                         Button("Check Again") { Task { await run() } }
                         Button(copied ? "Copied" : "Copy Report") {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(check.report(appVersion: AppModel.version), forType: .string)
+                            NSPasteboard.general.setString(check.report(appVersion: BuildInfo.current.label), forType: .string)
                             copied = true
                         }
                     } label: {

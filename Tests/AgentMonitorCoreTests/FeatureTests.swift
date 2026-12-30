@@ -236,6 +236,19 @@ private func write(_ s: String, _ u: URL, mode: Int = 0o644) throws {
 }
 
 @Suite struct SourceBuildTests {
+    @Test func aBuildSaysWhichCodeItIs() {
+        let release = BuildInfo(["CFBundleShortVersionString": "0.3.0", "AMCommit": "c734abc"])
+        #expect(!release.isDevelopment && release.label == "0.3.0 (c734abc)" && release.details == ["Commit c734abc"])
+        let dev = BuildInfo(["CFBundleShortVersionString": "0.3.0", "AMCommit": "c734abc+", "AMBranch": "secret-plan", "AMBuilt": 0])
+        #expect(dev.label == "0.3.0 (development build, c734abc+)")
+        #expect(dev.details.prefix(2) == ["Development build", "secret-plan · c734abc+"] && dev.details.count == 3)
+        #expect(
+            BuildInfo(["CFBundleShortVersionString": "0.3.0", "AMCommit": "c734abc", "AMBranch": ""]).details == [
+                "Development build", "c734abc",
+            ])
+        #expect(BuildInfo(["CFBundleShortVersionString": "0.3.0"]).label == "0.3.0")
+    }
+
     @Test func aNewerSourceIsNoticedAndAFailedBuildSaysWhy() throws {
         let dir = try temporary("source")
         defer { try? FileManager.default.removeItem(at: dir) }
