@@ -52,6 +52,17 @@ import Testing
         #expect(!AgentVersions.isNewer("unknown", than: "2.1.358"))
     }
 
+    @Test func npmsAnswerGivesTheVersionOfTheChosenChannel() {
+        let tags = Data(#"{"stable":"2.1.352","latest":"2.1.358","next":"2.1.360-beta.1"}"#.utf8)
+        #expect(AgentVersions.published(tags) == "2.1.358" && AgentVersions.published(tags, isStable: true) == "2.1.352")
+        #expect(AgentVersions.published(Data(#"{"latest":"1.0.129"}"#.utf8), isStable: true) == "1.0.129")
+        for bad in ["[]", "", #"{"latest":"<b>9.9.9</b>"}"#, #"{"latest":"2.0.0-beta.1"}"#] {
+            #expect(AgentVersions.published(Data(bad.utf8)) == nil)
+        }
+        #expect(
+            AgentVersions.address("@openai/codex").absoluteString == "https://registry.npmjs.org/-/package/@openai%2fcodex/dist-tags")
+    }
+
     @Test func theInstalledVersionIsFoundWithoutRunningTheAgent() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

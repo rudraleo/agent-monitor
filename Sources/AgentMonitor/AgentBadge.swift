@@ -56,8 +56,75 @@ struct AgentVersionLabel: View {
     private var explanation: String {
         if session.version.isEmpty { return "No version is recorded in this session." }
         guard let newer else { return "The newest version of \(session.client.name) that this Mac knows of." }
+        if let installed = model.installedVersions[session.client], AgentVersions.isNewer(newer, than: installed) {
+            return "This Mac has \(installed) installed. Update \(session.client.name) to use \(newer)."
+        }
         return isOpen
             ? "This session still runs \(session.version). Close and resume it to use \(newer)."
             : "This session last ran \(session.version). Resuming it uses the version that is installed."
+    }
+}
+
+/// The versions of the agents on this Mac, and whether npm is asked for newer ones.
+struct AgentVersionsSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var looking = false
+    @State private var error: String?
+
+    var body: some View {
+        if !model.publishedAgents.isEmpty {
+            Section("Agent versions") {
+                ForEach(model.publishedAgents) { row($0) }
+                Toggle(
+                    isOn: Binding(
+                        get: { model.looksForAgentVersions },
+                        set: {
+                            model.looksForAgentVersions = $0
+                            if $0 { look() }
+                        })
+                ) {
+                    Text("Check once a day")
+                    Text(
+                        "Asks npm, where these agents are published, for their newest versions. npm sees your IP address and which of these agents are asked about; nothing about you or your sessions is sent."
+                    )
+                }
+                LabeledContent {
+                    if looking { ProgressView().controlSize(.small) }
+                    Button("Check Now", action: look).disabled(looking)
+                } label: {
+                    Text("Newest versions")
+                    if let error { Text(error).foregroundStyle(Palette.critical) }
+                }
+            }
+        }
+    }
+
+    private func row(_ c: AgentClient) -> some View {
+        LabeledContent {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(model.installedVersions[c].map { "\($0) installed" } ?? "Installed version not found")
+                if let newest = model.onlineVersions[c] {
+                    let isOld = model.installedVersions[c].map { AgentVersions.isNewer(newest, than: $0) } ?? false
+                    Text(isOld ? "\(newest) available" : "\(newest) is the newest").font(.caption)
+                        .foregroundStyle(isOld ? AnyShapeStyle(Palette.warning) : AnyShapeStyle(.secondary))
+                }
+            }
+        } label: {
+            Label {
+                Text(c.name)
+            } icon: {
+                AgentIcon(client: c)
+            }
+        }
+    }
+
+    private func look() {
+        guard !looking else { return }
+        looking = true
+        error = nil
+        Task {
+            do { try await model.lookForAgentVersions() } catch { self.error = error.localizedDescription }
+            looking = false
+        }
     }
 }

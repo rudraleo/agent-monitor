@@ -113,6 +113,47 @@ import WidgetKit
         _ = try? await lookForUpdate(showsHidden: false)
     }
 
+    /// The same for the agents, which npm is asked about. Off until someone turns it on.
+    var looksForAgentVersions = UserDefaults.standard.bool(forKey: "looksForAgentVersions") {
+        didSet {
+            guard looksForAgentVersions != oldValue else { return }
+            if !looksForAgentVersions { onlineVersions = [:] }
+            if !Self.isTestRun { UserDefaults.standard.set(looksForAgentVersions, forKey: "looksForAgentVersions") }
+            saveOnlineVersions()
+        }
+    }
+    private(set) var onlineVersions: [AgentClient: String] = AppModel.savedVersions() {
+        didSet { compareVersions() }
+    }
+    private static func savedVersions() -> [AgentClient: String] {
+        guard !isTestRun, UserDefaults.standard.bool(forKey: "looksForAgentVersions") else { return [:] }
+        let saved = UserDefaults.standard.dictionary(forKey: "onlineVersions") as? [String: String] ?? [:]
+        return Dictionary(uniqueKeysWithValues: saved.compactMap { k, v in AgentClient(rawValue: k).map { ($0, v) } })
+    }
+    private func saveOnlineVersions() {
+        guard !Self.isTestRun else { return }
+        let versions = looksForAgentVersions ? onlineVersions : [:]
+        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: versions.map { ($0.key.rawValue, $0.value) }), forKey: "onlineVersions")
+    }
+    /// The agents used on this Mac that npm knows, so it hears of no other.
+    var publishedAgents: [AgentClient] {
+        AgentClient.allCases.filter { c in
+            AgentVersions.isPublished(c) && (installedVersions[c] != nil || sessions.contains { $0.client == c })
+        }
+    }
+    func lookForAgentVersions() async throws {
+        let found = try await AgentVersions.online(Set(publishedAgents))
+        onlineVersions.merge(found) { _, new in new }
+        saveOnlineVersions()
+        if looksForAgentVersions, !Self.isTestRun { UserDefaults.standard.set(Date.now, forKey: "lookedForAgentVersions") }
+    }
+    private func lookForAgentVersionsDaily() async {
+        guard looksForAgentVersions, !Self.isTestRun,
+            (UserDefaults.standard.object(forKey: "lookedForAgentVersions") as? Date ?? .distantPast).timeIntervalSinceNow < -86400
+        else { return }
+        try? await lookForAgentVersions()
+    }
+
     // MARK: Marks and cleanup
 
     func togglePin(_ s: SessionRow) {
@@ -684,7 +725,7 @@ import WidgetKit
 
     /// The newest version of each agent that this Mac knows of.
     private(set) var newestVersions: [AgentClient: String] = [:]
-    @ObservationIgnored private var installedVersions: [AgentClient: String] = [:]
+    private(set) var installedVersions: [AgentClient: String] = [:]
     func newerVersion(than s: SessionRow) -> String? {
         guard !s.version.isEmpty, let newest = newestVersions[s.client], AgentVersions.isNewer(newest, than: s.version) else { return nil }
         return newest
@@ -725,7 +766,12 @@ import WidgetKit
         {
             rounds.week = await query { try $0.lastWeek() } ?? nil
         }
-        if rounds.due("update", 3600) { Task { await lookForUpdateDaily() } }
+        if rounds.due("update", 3600) {
+            Task {
+                await lookForUpdateDaily()
+                await lookForAgentVersionsDaily()
+            }
+        }
         let readings = AlertEngine.readings(
             sessions: sessions, processes: processes, costToday: todayBilling, settings: alertSettings,
             failures: rounds.failures, loops: rounds.loops, budgets: budgets, limits: limits, risks: risks, week: rounds.week,
@@ -734,14 +780,16 @@ import WidgetKit
     }
 
     private func compareVersions() {
-        let newest = AgentVersions.newest(sessions: sessions, installed: installedVersions)
+        let known = installedVersions.merging(onlineVersions) { AgentVersions.isNewer($1, than: $0) ? $1 : $0 }
+        let newest = AgentVersions.newest(sessions: sessions, installed: known)
         if newest != newestVersions { newestVersions = newest }
     }
 
     private func checkHealth() async {
         await checkHooks()
         if !Self.isTestRun {
-            installedVersions = await offMain { AgentVersions.installed() }
+            let installed = await offMain { AgentVersions.installed() }
+            if installed != installedVersions { installedVersions = installed }
             compareVersions()
         }
         let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()

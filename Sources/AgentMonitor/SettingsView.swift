@@ -67,6 +67,7 @@ struct GeneralPage: View {
             }
             HistorySection()
             UpdateSection()
+            AgentVersionsSection()
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
