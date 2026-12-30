@@ -10,7 +10,7 @@ import SwiftUI
         // AGENTMON_PAGE=<name> opens on that page and keeps the full pace, for measuring it.
         if AppModel.isTestRun, let p = ProcessInfo.processInfo.environment["AGENTMON_PAGE"].flatMap(Page.init(rawValue:)) { nav.page = p }
         guard let dir = ProcessInfo.processInfo.environment["AGENTMON_SNAPSHOT"] else { return }
-        if ProcessInfo.processInfo.environment["AGENTMON_DARK"] != nil { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        Appearance.applySaved()
         try? await Task.sleep(for: .seconds(6))
         // AGENTMON_SIZE=1728x1080 sets the window size.
         let wanted = (ProcessInfo.processInfo.environment["AGENTMON_SIZE"] ?? "1500x1500").split(separator: "x").compactMap { Double($0) }

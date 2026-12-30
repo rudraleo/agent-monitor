@@ -40,4 +40,4 @@ for f in CommandLine.arguments.dropFirst() {
     try! NSBitmapImageRep(cgImage: c).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: f))
 }
 SWIFT
-find "$OUT" -name "*.png" \( -name "Dashboard*" -o -name "Session*" -o -name "Activity*" -o -name "Tools*" -o -name "Usage*" -o -name "Processes*" -o -name "Alerts*" -o -name "Extensions*" \) -exec xcrun swift "$WORK/crop.swift" {} +
+find "$OUT" -name "*.png" \( -name "Dashboard*" -o -name "Session*" -o -name "Activity*" -o -name "Tools*" -o -name "Usage*" -o -name "Processes*" -o -name "Alerts*" -o -name "Extensions*" -o -name "Hierarchy*" -o -name "Board*" \) -exec xcrun swift "$WORK/crop.swift" {} +
