@@ -164,7 +164,7 @@ struct LimitLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Image(systemName: limit.client.symbol).foregroundStyle(limit.client.tint)
+                AgentIcon(client: limit.client)
                 Text("\(limit.client.name), \(limit.window)").lineLimit(1)
                 Spacer()
                 Text("\(limit.used.formatted(.number.precision(.fractionLength(0))))% used").monospacedDigit().foregroundStyle(.secondary)

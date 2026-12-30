@@ -14,7 +14,7 @@ struct NeedsYouList: View {
     var body: some View {
         ForEach(model.waiting) { s in
             HStack(alignment: .top, spacing: 9) {
-                Image(systemName: s.client.symbol).foregroundStyle(s.client.tint).frame(width: 16)
+                AgentIcon(client: s.client)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.title).font(.callout.weight(.semibold)).lineLimit(1)
                     if let q = model.questions[s.id], !q.text.isEmpty {

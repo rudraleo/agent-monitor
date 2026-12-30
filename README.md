@@ -241,6 +241,9 @@ The desktop widget shows what the app last wrote, so the app must be running. Th
 Each prompt carries everything up to the next one, so subagents and waiting for a permission are part of it. When Claude Code opened pull requests in a session, its **Overview** links to them,
 each with the cost of the work since the one before. Later work can't be told apart, so it has a line of its own.
 
+Each session shows its agent, with the icon of the agent's app if that is on this Mac, and its version. When this Mac knows of a newer one, because it is installed or another session
+ran it, the session says so. An open session keeps the version it was started with, so close and resume it to change. Nothing is asked for online. Antigravity and Grok CLI sessions have no version the app can read.
+
 Pin a session to keep it at the top, and give it tags or a note with the button beside its title. Search finds both. Settings > General deletes sessions not used since a date you choose; pinned
 and open ones stay, and so do the agents' own files. Settings > Self-Check shows which agents were found and whether everything works, as text you can put in a bug report; `agentmon check` prints it.
 

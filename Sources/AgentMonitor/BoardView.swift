@@ -82,11 +82,12 @@ struct BoardView: View {
 
     private func card(_ s: SessionRow) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Image(systemName: s.client.symbol).foregroundStyle(s.client.tint)
+            HStack(alignment: .top, spacing: 7) {
+                AgentIcon(client: s.client)
                 Text(s.title).font(.callout.weight(.medium)).lineLimit(2)
             }
             Text("\(s.project) · \(Format.model(s.model))").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            AgentVersionLabel(session: s).font(.caption).foregroundStyle(.secondary)
             if s.status != .ended, let e = doing[s.id] {
                 HStack(spacing: 5) {
                     Image(systemName: e.kind.symbol).foregroundStyle(e.kind.tint)

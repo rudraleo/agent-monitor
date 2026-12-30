@@ -44,3 +44,35 @@ import Testing
     #expect(try Program.run("/bin/sleep", ["20"], home: home, timeout: 0.3).status == SIGTERM)
     #expect(Date().timeIntervalSince(started) < 10)
 }
+
+@Suite struct AgentVersionTests {
+    @Test func versionsAreComparedAsNumbers() {
+        #expect(AgentVersions.isNewer("2.1.100", than: "2.1.99") && AgentVersions.isNewer("2.0.0", than: ""))
+        #expect(!AgentVersions.isNewer("2.1.358", than: "2.1.358") && !AgentVersions.isNewer("2.1.9", than: "2.1.10"))
+        #expect(!AgentVersions.isNewer("unknown", than: "2.1.358"))
+    }
+
+    @Test func theInstalledVersionIsFoundWithoutRunningTheAgent() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func command(_ name: String, at path: String) throws {
+            let file = dir.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent("bin"), withIntermediateDirectories: true)
+            // It would fail the test by leaving a file.
+            try Data("#!/bin/sh\ntouch '\(dir.path)/ran'".utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+            try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent("bin/\(name)"), withDestinationURL: file)
+        }
+        try command("claude", at: "claude/versions/2.1.358")
+        // The version of Node.js in the path is not the agent's.
+        try command("codex", at: "node/20.1.0/lib/node_modules/@openai/codex/bin/codex.js")
+        try Data(#"{"version": "0.50.2"}"#.utf8).write(
+            to: dir.appendingPathComponent("node/20.1.0/lib/node_modules/@openai/codex/package.json"))
+        try command("copilot", at: "Caskroom/copilot-cli/1.4.0/copilot")
+        try command("opencode", at: "somewhere/opencode")
+        let found = AgentVersions.installed(folders: [dir.path + "/bin"])
+        #expect(found == [.claudeCode: "2.1.358", .codex: "0.50.2", .copilotCLI: "1.4.0"])
+        #expect(!FileManager.default.fileExists(atPath: dir.path + "/ran"))
+    }
+}

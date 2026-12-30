@@ -682,6 +682,14 @@ import WidgetKit
         return values
     }
 
+    /// The newest version of each agent that this Mac knows of.
+    private(set) var newestVersions: [AgentClient: String] = [:]
+    @ObservationIgnored private var installedVersions: [AgentClient: String] = [:]
+    func newerVersion(than s: SessionRow) -> String? {
+        guard !s.version.isEmpty, let newest = newestVersions[s.client], AgentVersions.isNewer(newest, than: s.version) else { return nil }
+        return newest
+    }
+
     /// Only what differs is set, as every change draws views again.
     private func show(_ look: Look, rounds: inout Rounds) async {
         let joined = withNewMarks(look.sessions)
@@ -692,6 +700,7 @@ import WidgetKit
             let a = sessions.filter { $0.status == .needsYou }.count
             if w != working { working = w }
             if a != asking { asking = a }
+            compareVersions()
         }
         for r in look.answered { await answered(r) }
         if processes != look.processes { processes = look.processes }
@@ -724,8 +733,17 @@ import WidgetKit
         await fire(engine.evaluate(readings, settings: alertSettings))
     }
 
+    private func compareVersions() {
+        let newest = AgentVersions.newest(sessions: sessions, installed: installedVersions)
+        if newest != newestVersions { newestVersions = newest }
+    }
+
     private func checkHealth() async {
         await checkHooks()
+        if !Self.isTestRun {
+            installedVersions = await offMain { AgentVersions.installed() }
+            compareVersions()
+        }
         let f = await query { try $0.healthFacts(since: .now.addingTimeInterval(-7 * 86400)) } ?? Health.Facts()
         let checks = Health.checks(f, open: live, unseen: unseenAlerts)
         if checks != health { health = checks }

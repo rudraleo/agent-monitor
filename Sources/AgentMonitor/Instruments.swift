@@ -108,7 +108,7 @@ struct AgentTile: View {
         let running = !processes.isEmpty
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: client.symbol).foregroundStyle(running ? client.tint : .secondary).frame(width: 18)
+                AgentIcon(client: client, size: 20, isDimmed: !running)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(client.name).font(.callout.weight(.semibold)).foregroundStyle(running ? .primary : .secondary)
                     HStack(spacing: 5) {

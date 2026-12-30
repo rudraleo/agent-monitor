@@ -54,7 +54,7 @@ struct ExtensionsView: View {
                         if !x.clients.isEmpty { CardLabel(text: "Agents").padding(.leading, 10).padding(.bottom, 4) }
                         ForEach(x.clients) { c in
                             row(.agent(c), c.name, count: x.items[c].map { $0.filter { $0.kind != .setting }.count }) {
-                                Image(systemName: c.symbol).foregroundStyle(c.tint)
+                                AgentIcon(client: c)
                             }
                         }
                         if !x.marketplaces.isEmpty {

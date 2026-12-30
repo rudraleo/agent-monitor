@@ -28,6 +28,20 @@ public enum Presence {
         }
     }
 
+    /// The app whose icon stands for an agent, if it is on this Mac. A command-line tool has the icon of its maker's app.
+    public static func app(of c: AgentClient) -> String? {
+        let names =
+            switch c {
+            case .claudeCode: ["Claude"]
+            case .codex: ["Codex", "ChatGPT"]
+            case .grokCLI: ["Grok"]
+            case .openCode: ["OpenCode"]
+            default: traces(c).apps
+            }
+        return names.flatMap { ["/Applications/\($0).app", "\(home)/Applications/\($0).app"] }.first(
+            where: FileManager.default.fileExists(atPath:))
+    }
+
     /// With a home folder of its own, as in tests, this Mac's apps are not looked at.
     public static func found(home other: String? = nil) -> Set<AgentClient> {
         let home = other ?? AgentMonitorCore.home
