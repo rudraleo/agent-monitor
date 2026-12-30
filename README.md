@@ -123,6 +123,13 @@ If the key is lost, the copies can't be read and can only be deleted. While they
 Claude Desktop and Grok Bot keep no conversation files that can be read; what is on the Mac is a browser cache beside their sign-in data, which the app leaves alone.
 Grok Build does not record how a tool call ended, and neither does Cline, so their calls never count as failed. Gemini CLI does not record how long one took.
 
+### When an agent changes its format
+
+These files are not a fixed interface, and an agent can change them in any update. Unknown fields and records are skipped, but a renamed one leaves a figure missing.
+The app shows a notice on every page when an agent's recent records give nothing at all, have no complete token counts, or have tool calls that never get a result.
+It takes some activity to be sure, so a short session won't show one, and a smaller change can go unnoticed. Copilot CLI and Aider are not checked for token counts, and
+Grok Build has none. **Report** opens a GitHub issue with the agent, both versions and what is missing, which you can read before you submit it.
+
 ## Extensions
 
 The Extensions page lists the plugins, mods, skills, MCP servers, hooks, subagents, commands and settings of each agent.

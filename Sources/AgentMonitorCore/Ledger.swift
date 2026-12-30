@@ -75,6 +75,8 @@ struct FileState: Codable {
     var counts: [String: [Int]]?
     /// The model last asked, for each kind of request an agent makes for itself.
     var sent: [String: String]?
+    /// Records in a row that gave nothing to store. Long runs mean the format has changed.
+    var unread: Int?
 
     mutating func touch(_ ts: Double) {
         if started == 0 || ts < started { started = ts }
