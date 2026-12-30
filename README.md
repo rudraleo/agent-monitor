@@ -46,7 +46,7 @@ The projects and figures in these pictures are invented. `Scripts/screenshots.sh
 ## Privacy
 
 There is no account, analytics or server, and what the app reads stays on your Mac by default. Data leaves it only through things you
-turn on or start yourself: webhooks, marketplaces and installs, agents you run from the app, and agents you connect to its reports.
+turn on or start yourself: checking for updates, which asks GitHub for the newest version and sends nothing about you, webhooks, marketplaces and installs, agents you run from the app, and agents you connect to its reports.
 The app's database holds text from your conversations, so treat it as you would the agents' own files.
 
 Passwords, keys and tokens in a usual form are hidden before text is saved. No list of patterns finds every secret, and the agents' own files,
@@ -180,12 +180,17 @@ agent started is using the CPU. "Repeated failures" counts tool calls and API re
 "Going in circles" tells you when the same call keeps failing, or one file is edited again and again while calls fail. "Shared folder", off to begin with, tells you when two sessions work in one folder at once.
 Alerts stay marked until you open them or mark them as seen; a "Needs you" alert clears once you answer.
 
+"Risky actions", off to begin with, tells you after an agent deleted files, forced a push, threw away git work, piped a download into a shell, or opened a `.env` file,
+an SSH key or a similar secret. **Tools > Risky actions** lists them all. Calls are recognised by their shape: a command that is only mentioned in a string or a file is left out,
+and so is deleting build folders and temporary files. It can still miss some, and it stops nothing. "Weekly summary", also off, tells you once a week what the last one cost,
+next to the week before.
+
 ### Webhooks
 
 The Alerts page can also send alerts to Slack, Discord, Microsoft Teams, ntfy or any address that accepts JSON. Nothing is
 sent until you add one. Create an incoming webhook at the service, paste its address and use Send Test.
 
-- **What is sent:** the kind of alert, the agent's name and the figures behind it. Never prompts, replies or commands. Session names are often the first words of a prompt, so they are sent only if you turn that on.
+- **What is sent:** the kind of alert, the agent's name and the figures behind it. Never prompts, replies or commands. Session names are often the first words of a prompt, so they are sent only if you turn that on. The same goes for project names in a weekly summary.
 - **The address:** kept in your login Keychain, because anyone who has it can post there. It is saved through Apple's `security` tool, so other programs running as you could read it too.
 - **Failures:** a message is tried three times over about 35 seconds, then the Alerts page shows why it was not sent. Redirects are not followed.
 - **Other services** receive `event`, `title`, `message`, `text`, `time` and, when known, `agent`.
@@ -231,6 +236,13 @@ the branch it was last on, and by project for the folder it began in. A session'
 the last commit before the session, so it includes your own changes. **Compare** puts two sessions side by side. **Stop** interrupts an agent on this Mac, after asking you.
 
 The desktop widget shows what the app last wrote, so the app must be running. The Shortcuts actions are Get Agents Waiting for Me, Count Working Agents and Get Agent Cost Today.
+
+**Usage** also shows the prompts that cost the most, and what the requests cost that Claude Code marks with a skill or an MCP server. A session's **Prompts** tab has all of its prompts.
+Each prompt carries everything up to the next one, so subagents and waiting for a permission are part of it. When Claude Code opened pull requests in a session, its **Overview** links to them,
+each with the cost of the work since the one before. Later work can't be told apart, so it has a line of its own.
+
+Pin a session to keep it at the top, and give it tags or a note with the button beside its title. Search finds both. Settings > General deletes sessions not used since a date you choose; pinned
+and open ones stay, and so do the agents' own files. Settings > Self-Check shows which agents were found and whether everything works, as text you can put in a bug report; `agentmon check` prints it.
 
 Command-N starts Claude Code, Codex, Grok CLI or Antigravity in a folder, and an ended session has a Resume button. Both open the
 app that handles `.command` files, normally Terminal, and the agent asks for permission there as usual.

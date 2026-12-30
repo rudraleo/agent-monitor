@@ -20,7 +20,7 @@ public final class Indexer: @unchecked Sendable {
     private var sources: [(file: SourceFile, adapter: any TranscriptAdapter)] = []
     private var listed = -Double.infinity
     /// Whether every total has been compared since this began. The app may have been closed before the last one was.
-    private var filled = false, lookedAgain = false
+    private var filled = false, lookedAgain = false, foundRisks = false
     private var known: [String: (offset: Int64, state: FileState)] = [:]
 
     public convenience init(store: Store) {
@@ -129,6 +129,7 @@ public final class Indexer: @unchecked Sendable {
             if try Again.look(store) { progress.changed = true }
             lookedAgain = try store.pool.read { try Bool.fetchOne($0, sql: "SELECT EXISTS(SELECT 1 FROM again)") } == false
         }
+        if !foundRisks { foundRisks = try store.findRisks() }
         progress.unread = unread()
         return progress
     }
@@ -170,6 +171,7 @@ public final class Indexer: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM totals WHERE path = ?", arguments: [f.path])
+            try db.execute(sql: "DELETE FROM pulls WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM files WHERE path = ?", arguments: [f.path])
         }
         known[f.path] = (0, FileState())
@@ -193,11 +195,11 @@ public final class Indexer: @unchecked Sendable {
         try store.pool.write { db in
             try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
-            let out = Writer(db: db, file: f, long: long), before = db.totalChangesCount
+            let out = try Writer(db: db, file: f, long: long), before = db.totalChangesCount
             for (i, o) in records.enumerated() {
                 try adapter.parse(o, line: LineScanner.Line(bytes: UnsafeRawBufferPointer(start: nil, count: 0), offset: Int64(i)), state: &state, out: out)
             }
-            if !records.isEmpty, db.totalChangesCount == before { state.unread = records.count }
+            if !records.isEmpty, db.totalChangesCount == before, !out.isDeleted(state.last) { state.unread = records.count }
             adapter.finish(f, state: &state)
             try out.save(state)
             try db.execute(sql: "INSERT OR REPLACE INTO files VALUES (?,?,?)", arguments: [f.path, revision, try JSONEncoder().encode(state)])
@@ -221,14 +223,14 @@ public final class Indexer: @unchecked Sendable {
         var state = known[f.path]!.state
         let long = adapter.savesText ? Writer.LongText() : nil
         let next = try store.pool.write { db -> Int64 in
-            let out = Writer(db: db, file: f, long: long)
+            let out = try Writer(db: db, file: f, long: long)
             let next = try LineScanner.scan(path: f.path, from: start, budget: 32 << 20) { line in
                 if adapter.skips(line) { return }
                 // Every record is JSON, so one that isn't says more than one of an unknown kind.
                 guard let o = line.json() else { state.unread = (state.unread ?? 0) + 10; return }
                 let before = db.totalChangesCount
                 try adapter.parse(o, line: line, state: &state, out: out)
-                state.unread = db.totalChangesCount == before ? (state.unread ?? 0) + 1 : 0
+                state.unread = db.totalChangesCount == before && !out.isDeleted(state.last) ? (state.unread ?? 0) + 1 : 0
             }
             if next > start {
                 adapter.finish(f, state: &state)

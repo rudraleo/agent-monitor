@@ -13,8 +13,8 @@ keys = open(f"{out}/keys.txt").read().splitlines()
 want = ["command-K opens it: true", "typing usage and Return: Usage, open false",
         "typing board, Down, Up, Return: Sessions, board true", "Escape closes it: true"]
 assert keys == want, keys
-names = ["Dashboard", "Activity", "Tools", "Usage", "Processes", "Alerts", "Extensions", "Board", "Hierarchy", "Menu", "Settings", "Connect", "Widget"]
-names += [f"Session-{t}" for t in ["Overview", "Conversation", "Tools", "Files", "Context", "Subagents", "Compare"]]
+names = ["Dashboard", "Activity", "Tools", "Usage", "Processes", "Alerts", "Extensions", "Board", "Hierarchy", "Menu", "Settings", "Connect", "Widget", "Risky", "Self-check"]
+names += [f"Session-{t}" for t in ["Overview", "Conversation", "Prompts", "Tools", "Files", "Context", "Subagents", "Compare"]]
 data = {}
 for n in names:
     assert os.path.exists(f"{out}/{n}.png"), f"{n} was not drawn"

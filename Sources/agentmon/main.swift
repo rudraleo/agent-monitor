@@ -47,6 +47,7 @@ func usage() {
         """ + Reports.all.map { "  \($0.name.padding(toLength: 14, withPad: " ", startingAt: 0))\($0.about)" }.joined(separator: "\n") + """
 
           mcp           Lets an agent read these reports. Add --with-text to include conversations.
+          check         Shows which agents were found and whether everything works.
           hooks         Shows which agents report when they need you. Add install or remove, and claude, grok or codex.
 
         More options: sessions --sort cost, usage --by project, search "text", conversation <session id>
@@ -61,6 +62,15 @@ if command == "hooks" {
             try setup.set(c, on: rest[0] == "install")
         } else if !rest.isEmpty { throw ToolError("Usage: agentmon hooks [install|remove claude|grok|codex]") }
         for (name, c) in names.sorted(by: { $0.key < $1.key }) { print("\(c.name) (\(name)): \(setup.isOn(c) ? "on" : "off")") }
+        exit(0)
+    } catch { fail(error) }
+}
+
+if command == "check" {
+    do {
+        let c = try SelfCheck.run(try Store(reading: dbPath ?? Store.defaultURL), home: ProcessInfo.processInfo.environment["AGENTMON_HOME"])
+        // The tool sits beside the app's own program.
+        print(c.report(appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown version"), terminator: "")
         exit(0)
     } catch { fail(error) }
 }

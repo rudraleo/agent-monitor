@@ -18,12 +18,12 @@ struct SessionsView: View {
     @State private var agents: [String: [SubagentRow]] = [:]
 
     private var shown: [SessionRow] {
-        model.sessions.filter { (scope == .all || $0.status != .ended) && matches($0) }
+        model.sessions.filter { (scope == .all || $0.status != .ended) && matches($0) }.pinnedFirst
     }
 
     private func matches(_ s: SessionRow) -> Bool {
         (client == nil || s.client == client)
-            && (search.isEmpty || [s.title, s.cwd, s.branch, s.model, s.nativeID].contains { $0.localizedCaseInsensitiveContains(search) })
+            && (search.isEmpty || ([s.title, s.cwd, s.branch, s.model, s.nativeID, s.mark.note] + s.mark.tags).contains { $0.localizedCaseInsensitiveContains(search) })
     }
 
     var body: some View { content.orNothingYet(model.sessions.isEmpty) }
@@ -38,14 +38,14 @@ struct SessionsView: View {
                     startButton
                     layoutPicker
                 }
-                BoardView(sessions: model.sessions.filter(matches))
+                BoardView(sessions: model.sessions.filter(matches).pinnedFirst)
             }
             .padding(16)
         } else { list }
     }
 
     private var searchField: some View {
-        TextField("Search title, folder, branch, model or id", text: $search).textFieldStyle(.roundedBorder)
+        TextField("Search title, folder, tag or note", text: $search).textFieldStyle(.roundedBorder)
     }
     private var agentPicker: some View {
         Picker("Agent", selection: $client) {
@@ -82,6 +82,7 @@ struct SessionsView: View {
             .font(.caption2).foregroundStyle(.tertiary).padding(.leading, 25)
         }
         .padding(.vertical, 3)
+        .contextMenu { Button(s.mark.pinned ? "Unpin" : "Pin") { model.togglePin(s) } }
     }
 
     // MARK: Hierarchy
@@ -201,8 +202,13 @@ struct SessionsView: View {
     }
 }
 
+private extension [SessionRow] {
+    /// Otherwise in the order they were in.
+    var pinnedFirst: [SessionRow] { contains { $0.mark.pinned } ? filter(\.mark.pinned) + filter { !$0.mark.pinned } : self }
+}
+
 struct SessionDetail: View {
-    enum Tab: String, CaseIterable { case overview = "Overview", conversation = "Conversation", tools = "Tools", files = "Files", context = "Context", agents = "Subagents", compare = "Compare" }
+    enum Tab: String, CaseIterable { case overview = "Overview", conversation = "Conversation", prompts = "Prompts", tools = "Tools", files = "Files", context = "Context", agents = "Subagents", compare = "Compare" }
     let session: SessionRow
     @Environment(Navigation.self) private var nav
     @AppStorage("sessionTab") private var tab: Tab = .overview
@@ -215,6 +221,7 @@ struct SessionDetail: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(session.title).font(.title3.weight(.semibold)).lineLimit(1).textSelection(.enabled)
+                MarkButtons(session: session)
                 Spacer()
                 ResumeButton(session: session)
                 if session.pid != nil, session.machine.isEmpty {
@@ -224,11 +231,18 @@ struct SessionDetail: View {
                 }
                 StatusPill(session: session)
             }
+            if !session.mark.tags.isEmpty || !session.mark.note.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if !session.mark.tags.isEmpty { TagRow(tags: session.mark.tags) }
+                    if !session.mark.note.isEmpty { Text(session.mark.note).font(.callout).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled) }
+                }
+            }
             Picker("Section", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) } }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             switch tab {
             case .overview: SessionOverview(session: session, tab: $tab)
             case .conversation: EventFeed(session: session.id, newestLast: true)
+            case .prompts: SessionPrompts(session: session.id)
             case .tools: SessionTools(session: session.id)
             case .files: SessionFiles(session: session)
             case .context: ContextView(session: session)
@@ -249,6 +263,8 @@ struct SessionOverview: View {
     @State private var context: ContextBreakdown?
     @State private var samples: [ResourceSample] = []
     @State private var tasks: [AgentTask] = []
+    @State private var pulls: [PullRequest] = []
+    @State private var afterPulls = 0.0
     @State private var summary = ""
     @State private var summarizing = false
     @State private var git = "Not checked"
@@ -295,6 +311,7 @@ struct SessionOverview: View {
                     }
                 }
                 if !tasks.isEmpty { TasksPanel(tasks: tasks) }
+                if !pulls.isEmpty { PullsPanel(pulls: pulls, after: afterPulls) }
                 if session.copiedCalls > 0 {
                     Label("This session was forked. \(session.copiedCalls.formatted()) earlier tool calls and their cost are counted in the original session.", systemImage: "arrow.triangle.branch")
                         .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -386,6 +403,8 @@ struct SessionOverview: View {
                 tools = await model.query { try $0.toolStats(since: .distantPast, session: id) } ?? []
                 context = await model.query { try $0.context(session: id) } ?? nil
                 tasks = await model.query { try $0.tasks(session: id) } ?? []
+                pulls = await model.query { try $0.pulls(session: id) } ?? []
+                if !pulls.isEmpty { afterPulls = await model.query { try $0.costAfterPulls(session: id) } ?? 0 }
                 if model.isWatched { git = await lookAtGit() }
                 samples = await model.query { try $0.samples(key: id, since: .now.addingTimeInterval(-3600)) } ?? []
                 try? await Task.sleep(for: .seconds(10))

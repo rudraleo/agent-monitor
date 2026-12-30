@@ -32,8 +32,12 @@ public struct Reports {
         Kind(name: "sessions", about: "Agent sessions with cost, tokens, calls and failures. Sort by recent, cost, tokens, calls or failures.", options: ["days", "sort", "limit"]),
         Kind(name: "usage", about: "Requests, tokens and cost grouped by model, project, branch, agent or day. A session counts for the branch it was last on.", options: ["days", "by"]),
         Kind(name: "drivers", about: "What much of the cost has in common, such as long conversations or subagents, with a tip for each. Shares overlap.", options: ["days"]),
+        Kind(name: "addons", about: "What the requests cost that Claude Code marks with a skill or an MCP server. One with both counts twice.", options: ["days", "limit"]),
+        Kind(name: "pulls", about: "Pull requests that Claude Code opened, with the cost of the work that led to each.", options: ["days", "limit"]),
         Kind(name: "tools", about: "How often each tool was called, how often it failed and how long it took.", options: ["days", "limit"]),
         Kind(name: "alerts", about: "Recent alerts: agents that needed an answer, got stuck, kept failing or passed a limit.", options: ["limit"]),
+        Kind(name: "prompts", about: "The prompts that cost the most, with the time, tokens and tool calls each took.", showsText: true, options: ["days", "limit"]),
+        Kind(name: "risky", about: "Calls that can do harm that is hard to undo, or that open something secret, such as rm -rf, a forced push or reading a .env file.", showsText: true, options: ["days", "limit"]),
         Kind(name: "search", about: "Finds text in prompts, replies and tool calls.", showsText: true, options: ["query", "limit"]),
         Kind(name: "conversation", about: "What was said in one session, newest last. Takes a session id from the sessions report.", showsText: true, options: ["session", "limit"]),
     ]
@@ -106,6 +110,22 @@ public struct Reports {
         case "drivers":
             return Table(columns: ["driver", "share_percent", "cost_usd", "what", "tip"], rows: try store.costDrivers(since: since).map {
                 ["driver": $0.title, "share_percent": ($0.share * 100).rounded(), "cost_usd": money($0.cost), "what": $0.detail, "tip": $0.tip]
+            })
+        case "addons":
+            return Table(columns: ["kind", "name", "requests", "cost_usd"], rows: try store.addons(since: since).prefix(limit).map {
+                ["kind": $0.kind.rawValue, "name": $0.name, "requests": $0.requests, "cost_usd": money($0.cost)]
+            })
+        case "pulls":
+            return Table(columns: ["opened", "pull_request", "cost_usd", "url", "session"], rows: try store.pulls(since: since).suffix(limit).reversed().map {
+                ["opened": iso($0.at), "pull_request": $0.name, "cost_usd": money($0.cost), "url": $0.url, "session": $0.session]
+            })
+        case "prompts":
+            return Table(columns: ["prompt", "time", "cost_usd", "minutes", "tool_calls", "tokens", "session"], rows: try store.prompts(since: since, limit: limit).map {
+                ["prompt": $0.text, "time": iso($0.at), "cost_usd": money($0.cost), "minutes": ($0.seconds / 6).rounded() / 10, "tool_calls": $0.calls, "tokens": $0.tokens, "session": $0.session]
+            })
+        case "risky":
+            return Table(columns: ["time", "kind", "call", "status", "session"], rows: try store.risks(since: since, limit: limit).map {
+                ["time": iso($0.at), "kind": $0.kind.label, "call": $0.what, "status": $0.status, "session": $0.session]
             })
         case "tools":
             return Table(columns: ["tool", "calls", "failed", "average_ms", "longest_ms"], rows: try store.toolStats(since: since).prefix(limit).map {

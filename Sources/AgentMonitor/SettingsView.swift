@@ -9,6 +9,7 @@ struct SettingsView: View {
             Tab("Prices", systemImage: "dollarsign.circle") { PricesPage() }
             Tab("Connect", systemImage: "point.3.connected.trianglepath.dotted") { ConnectPage() }
             Tab("Computers", systemImage: "desktopcomputer") { MachinesPage() }
+            Tab("Self-Check", systemImage: "stethoscope") { SelfCheckPage() }
         }
         .frame(width: 560)
     }
@@ -51,6 +52,7 @@ struct GeneralPage: View {
                 }
                 if let error { Text(error).foregroundStyle(Palette.critical) }
             }
+            HistorySection()
             UpdateSection()
         }
         .formStyle(.grouped)
@@ -112,6 +114,9 @@ private struct GeneralSection: View {
 
 /// A copy built on this Mac updates by building its source folder again. A downloaded one is replaced by hand.
 private struct UpdateSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var looking = false
+    @State private var answer: (text: String, isProblem: Bool)?
     private let source = SourceBuild(Bundle.main.infoDictionary)
     @State private var changed: Bool?
     @State private var building = false
@@ -120,6 +125,17 @@ private struct UpdateSection: View {
         Section("Updates") {
             LabeledContent("Version") {
                 Text((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown") + (source.map { ", built \($0.built.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
+            }
+            LabeledContent {
+                if looking { ProgressView().controlSize(.small) }
+                Button("Check for Updates", action: look).disabled(looking)
+            } label: {
+                Text("New versions")
+                if let answer { Text(answer.text).foregroundStyle(answer.isProblem ? AnyShapeStyle(Palette.critical) : AnyShapeStyle(.secondary)) }
+            }
+            Toggle(isOn: Binding(get: { model.looksForUpdates }, set: { model.looksForUpdates = $0 })) {
+                Text("Check once a day")
+                Text("Asks GitHub for the newest version. GitHub sees your IP address, as with any website; nothing about you or your agents is sent.")
             }
             if let source {
                 LabeledContent {
@@ -140,6 +156,16 @@ private struct UpdateSection: View {
                 changed = await offMain { source.hasChanged }
                 try? await Task.sleep(for: .seconds(10))
             }
+        }
+    }
+    private func look() {
+        looking = true
+        Task {
+            do {
+                let r = try await model.lookForUpdate()
+                answer = (r.isNewer(than: AppModel.version) ? "\(r.version) is out" : "You have the newest version", false)
+            } catch { answer = (error.localizedDescription, true) }
+            looking = false
         }
     }
     private func update(_ source: SourceBuild) {

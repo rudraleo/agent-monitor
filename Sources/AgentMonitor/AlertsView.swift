@@ -18,6 +18,8 @@ extension AlertKind {
         case .planLimit: "Plan limits"
         case .loop: "Going in circles"
         case .clash: "Shared folder"
+        case .risky: "Risky actions"
+        case .weekly: "Weekly summary"
         }
     }
     var symbol: String {
@@ -35,17 +37,19 @@ extension AlertKind {
         case .planLimit: "gauge.with.dots.needle.50percent"
         case .loop: "arrow.trianglehead.2.clockwise"
         case .clash: "folder.badge.person.crop"
+        case .risky: "exclamationmark.shield"
+        case .weekly: "calendar"
         }
     }
     var tint: Color {
         switch self {
         case .needsYou, .failures: Palette.critical
-        case .stuck, .waiting, .loop, .clash: Palette.warning
+        case .stuck, .waiting, .loop, .clash, .risky: Palette.warning
         case .tokens: Palette.tokens
         case .cpu: Palette.cpu
         case .memory: Palette.memory
         case .context: Palette.context
-        case .cost, .budget: Palette.cost
+        case .cost, .budget, .weekly: Palette.cost
         case .planLimit: Palette.magenta
         }
     }
@@ -64,6 +68,8 @@ extension AlertKind {
         case .planLimit: "This much of a plan's allowance is used, as the agent reports it."
         case .loop: "The same call fails this many times within 10 minutes, or one file is edited twice as often while calls fail."
         case .clash: "Two sessions are working in the same folder at the same time, so each can overwrite the other's changes."
+        case .risky: "An agent deleted files, forced a push, opened a file with secrets or did something else that is hard to undo. It tells you afterwards and stops nothing. The Tools page lists them all."
+        case .weekly: "What last week cost next to the week before, and the top projects. Shown once, when a new week has begun."
         }
     }
 }
@@ -98,7 +104,7 @@ struct AlertsView: View {
                             }
                             Spacer()
                             switch k {
-                            case .needsYou, .budget, .clash: EmptyView()
+                            case .needsYou, .budget, .clash, .risky, .weekly: EmptyView()
                             case .loop: limit(k, $model.alertSettings.loopCount, unit: "", step: 1, in: 2...100)
                             case .planLimit: limit(k, $model.alertSettings.planPercent, unit: "%", step: 5, in: 10...100)
                             case .waiting: limit(k, $model.alertSettings.waitingMinutes, unit: "min", step: 5, in: 1...1440)

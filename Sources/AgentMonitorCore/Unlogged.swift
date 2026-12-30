@@ -46,6 +46,11 @@ enum Unlogged {
                    ON o.client = s.client AND o.cwd = s.cwd AND o.machine = s.machine AND o.id != s.id
                  WHERE t.session = ?1 AND t.started < s.started - 60
                    AND EXISTS(SELECT 1 FROM usage u WHERE u.session = o.id AND u.ts >= t.started AND u.ts < s.started))
+              -- The session before it may be among the history that was deleted.
+              OR EXISTS(SELECT 1 FROM totals t JOIN sessions s ON s.id = t.session JOIN deleted d ON d.until BETWEEN t.started AND s.started
+                 WHERE t.session = ?1 AND t.started < s.started - 60)
+              -- Part of the session itself may be, or what it was forked from.
+              OR EXISTS(SELECT 1 FROM deleted WHERE session = ?1)
               OR EXISTS(SELECT 1 FROM usage u WHERE u.session = ?1 AND u.ts <= (SELECT MIN(ts) FROM totals WHERE session = ?1)
                  AND u.model NOT IN (SELECT model FROM totals WHERE session = ?1))
             """, arguments: [session]) ?? true
@@ -104,16 +109,32 @@ enum Unlogged {
         for s in try String.fetchAll(db, sql: "SELECT DISTINCT session FROM totals") { try fill(s, db) }
     }
 
-    /// The totals in a file that was read before totals were kept.
-    static func totals(in path: String, upTo end: Int64) -> [(record: JSON, ts: Double)] {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe), data.range(of: Data(#"{"type":"cost-state""#.utf8)) != nil else { return [] }
-        var last = 0.0, found: [(JSON, Double)] = []
+    /// What a Claude Code file holds that was not kept when it was first read.
+    struct Missed {
+        var totals: [(record: JSON, ts: Double)] = [], pulls: [(record: JSON, ts: Double)] = []
+        /// The skill and MCP server of each request that has one.
+        var marks: [String: (skill: String, server: String)] = [:]
+        var isEmpty: Bool { totals.isEmpty && pulls.isEmpty && marks.isEmpty }
+    }
+    static func missed(in path: String, upTo end: Int64) -> Missed {
+        var found = Missed()
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+            [#"{"type":"cost-state""#, #""pr-link""#, #""attributionSkill""#, #""attributionMcpServer""#].contains(where: { data.range(of: Data($0.utf8)) != nil })
+        else { return found }
+        var last = 0.0
         let claude = ClaudeAdapter()
         _ = try? LineScanner.scan(path: path, from: 0, budget: .max) { line in
             if line.offset >= end { throw CancellationError() }
             guard !claude.skips(line), let o = line.json() else { return }
             if let t = Parse.date(o.str("timestamp")) { last = max(last, t) }
-            if o.str("type") == "cost-state" { found.append((o, last)) }
+            switch o.str("type") {
+            case "cost-state": found.totals.append((o, last))
+            case "pr-link": found.pulls.append((o, Parse.date(o.str("timestamp")) ?? last))
+            case "assistant":
+                let mark = (skill: o.str("attributionSkill"), server: o.str("attributionMcpServer")), id = o.obj("message").str("id")
+                if !id.isEmpty, mark != ("", "") { found.marks[id] = mark }
+            default: break
+            }
         }
         return found
     }
@@ -133,24 +154,26 @@ enum Again {
         var changed = false
         for path in paths where Date() < end {
             let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-            let known = try store.pool.read {
-                try Row.fetchOne($0, sql: "SELECT s.id, s.started, f.offset FROM sessions s JOIN files f ON f.path = ? WHERE s.id IN (?, ?)",
-                                 arguments: [path, "claudeCode:" + name, "codex:" + name.suffix(36)])
+            let (id, offset, started) = try store.pool.read { db -> (String, Int64, Double) in
+                let s = try Row.fetchOne(db, sql: "SELECT id, started FROM sessions WHERE id IN (?, ?)", arguments: ["claudeCode:" + name, "codex:" + name.suffix(36)])
+                return (s?["id"] ?? "", try Int64.fetchOne(db, sql: "SELECT offset FROM files WHERE path = ?", arguments: [path]) ?? 0, s?["started"] ?? 0)
             }
-            var totals: [(record: JSON, ts: Double)] = [], onPlan = false
-            if let known {
-                if (known["id"] as String).hasPrefix("codex:") { onPlan = CodexAdapter.hasPlan(path) } else { totals = Unlogged.totals(in: path, upTo: known["offset"]) }
-            }
+            // A subagent's file has no session of its own, but its requests are marked too.
+            let onPlan = id.hasPrefix("codex:") && CodexAdapter.hasPlan(path)
+            let m = id.hasPrefix("codex:") ? Unlogged.Missed() : Unlogged.missed(in: path, upTo: offset)
             try store.pool.write { db in
-                if let known {
-                    let id: String = known["id"]
-                    for t in totals { try Unlogged.save(t.record, session: id, path: path, ts: t.ts, db) }
-                    if !totals.isEmpty { try Unlogged.fill([id], db) }
-                    if onPlan { try CodexAdapter.onPlan(id, since: known["started"], db) }
+                if id.hasPrefix("claudeCode:") {
+                    for t in m.totals { try Unlogged.save(t.record, session: id, path: path, ts: t.ts, db) }
+                    if !m.totals.isEmpty { try Unlogged.fill([id], db) }
+                    for p in m.pulls { try Pulls.save(p.record, session: id, path: path, ts: p.ts, db) }
                 }
+                for (request, mark) in m.marks {
+                    try db.execute(sql: "UPDATE usage SET skill = ?, server = ? WHERE client = 'claudeCode' AND msg_id = ?", arguments: [mark.skill, mark.server, request])
+                }
+                if onPlan { try CodexAdapter.onPlan(id, since: started, db) }
                 try db.execute(sql: "DELETE FROM again WHERE path = ?", arguments: [path])
             }
-            if onPlan || !totals.isEmpty { changed = true }
+            if onPlan || !m.isEmpty { changed = true }
         }
         return changed
     }

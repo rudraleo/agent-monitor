@@ -113,7 +113,7 @@ import Testing
         let (store, index) = try setUp(dir)
         try index.update()
         // As it is left when the app ends after the subagent's file was saved, and before the total was compared again.
-        try store.pool.write { try $0.execute(sql: "UPDATE usage SET input = 1000000, cost = 4, listed = 4 WHERE agent = 'unlogged'; INSERT INTO usage SELECT client, 'x', session, 'unlogged', path, ts, model, 1000000, 0, 0, 0, 0, 4, 4, 0 FROM usage WHERE agent = ''") }
+        try store.pool.write { try $0.execute(sql: "UPDATE usage SET input = 1000000, cost = 4, listed = 4 WHERE agent = 'unlogged'; INSERT INTO usage SELECT client, 'x', session, 'unlogged', path, ts, model, 1000000, 0, 0, 0, 0, 4, 4, 0, '', '' FROM usage WHERE agent = ''") }
         #expect(try cost(store) == 12)
         try Indexer(store: store, adapters: [ClaudeAdapter(root: dir.path + "/p")]).update()
         #expect(try cost(store) == 8)
