@@ -31,6 +31,7 @@ public struct Reports {
         Kind(name: "overview", about: "Cost, tokens, tool calls and health for a period. Cost is at API list prices, split by who pays.", options: ["days"]),
         Kind(name: "sessions", about: "Agent sessions with cost, tokens, calls and failures. Sort by recent, cost, tokens, calls or failures.", options: ["days", "sort", "limit"]),
         Kind(name: "usage", about: "Requests, tokens and cost grouped by model, project, branch, agent or day. A session counts for the branch it was last on.", options: ["days", "by"]),
+        Kind(name: "drivers", about: "What much of the cost has in common, such as long conversations or subagents, with a tip for each. Shares overlap.", options: ["days"]),
         Kind(name: "tools", about: "How often each tool was called, how often it failed and how long it took.", options: ["days", "limit"]),
         Kind(name: "alerts", about: "Recent alerts: agents that needed an answer, got stuck, kept failing or passed a limit.", options: ["limit"]),
         Kind(name: "search", about: "Finds text in prompts, replies and tool calls.", showsText: true, options: ["query", "limit"]),
@@ -62,7 +63,7 @@ public struct Reports {
         switch name {
         case "overview":
             let t = try store.totals(since: since), b = try store.billing(since: since, planSince: ClaudeAccount.current()?.assumedFrom)
-            let unpriced = try store.pool.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM usage WHERE cost IS NULL AND ts >= ?", arguments: [since.timeIntervalSince1970]) ?? 0 }
+            let unpriced = try store.pool.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM usage WHERE cost IS NULL AND agent != '\(Unlogged.agent)' AND ts >= ?", arguments: [since.timeIntervalSince1970]) ?? 0 }
             let score = Health.score(Health.checks(try store.healthFacts(since: since), open: [], unseen: try store.unseenAlerts()))
             return Table(columns: ["days", "cost_usd", "api_charges_usd", "covered_by_plan_usd", "unknown_payer_usd", "tokens", "tool_calls", "failed_calls", "requests_without_price", "health"], rows: [[
                 "days": days, "cost_usd": money(t.cost), "api_charges_usd": money(b.api), "covered_by_plan_usd": money(b.subscription), "unknown_payer_usd": money(b.unknown), "tokens": t.tokens,
@@ -92,7 +93,7 @@ public struct Reports {
             if by == "day" {
                 let rows = try store.pool.read {
                     try Row.fetchAll($0, sql: """
-                        SELECT date(ts, 'unixepoch', 'localtime') d, COUNT(*) n, SUM(input + cache_write + cache_read + output) t, SUM(cost) c
+                        SELECT date(ts, 'unixepoch', 'localtime') d, COUNT(*) FILTER (WHERE agent != '\(Unlogged.agent)') n, SUM(input + cache_write + cache_read + output) t, SUM(cost) c
                         FROM usage WHERE ts >= ? GROUP BY d ORDER BY d
                         """, arguments: [since.timeIntervalSince1970])
                 }
@@ -101,6 +102,10 @@ public struct Reports {
             let g: Store.Grouping = by == "model" ? .model : by == "project" ? .project : by == "branch" ? .branch : .client
             return Table(columns: [by, "requests", "new_input", "cache_written", "cache_read", "output", "cost_usd"], rows: try store.usage(since: since, by: g).map {
                 [by: $0.name, "requests": $0.requests, "new_input": $0.input, "cache_written": $0.cacheWrite, "cache_read": $0.cacheRead, "output": $0.output, "cost_usd": money($0.cost)]
+            })
+        case "drivers":
+            return Table(columns: ["driver", "share_percent", "cost_usd", "what", "tip"], rows: try store.costDrivers(since: since).map {
+                ["driver": $0.title, "share_percent": ($0.share * 100).rounded(), "cost_usd": money($0.cost), "what": $0.detail, "tip": $0.tip]
             })
         case "tools":
             return Table(columns: ["tool", "calls", "failed", "average_ms", "longest_ms"], rows: try store.toolStats(since: since).prefix(limit).map {

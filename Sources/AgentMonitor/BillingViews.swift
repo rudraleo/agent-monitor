@@ -38,7 +38,7 @@ struct BillingPanel: View {
         .task(id: model.revision) {
             guard let start = model.account?.monthStart() else { month = nil; return }
             let from = model.account?.assumedFrom
-            month = await model.query { try $0.billing(since: start, planSince: from).subscription }
+            month = await model.query { try $0.billing(since: start, planSince: from, client: .claudeCode).subscription }
         }
     }
 
@@ -67,6 +67,33 @@ struct BillingPanel: View {
                     : "Since \(day): \(Format.cost(month)) of usage. Enter your price to compare.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Claude Code on this Mac only").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
+/// What much of the cost has in common, and what can be done about it.
+struct CostDriversPanel: View {
+    let drivers: [CostDriver]
+    var body: some View {
+        Panel("What drives your cost", symbol: "chart.bar.xaxis.ascending") {
+            Text("Shares overlap").font(.caption).foregroundStyle(.secondary)
+        } content: {
+            HStack(alignment: .top, spacing: 24) {
+                ForEach(drivers) { d in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(d.share.formatted(.percent.precision(.fractionLength(0)))).font(.title3.monospacedDigit().weight(.semibold))
+                            Text(Format.cost(d.cost)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        Text(d.title).font(.callout.weight(.medium))
+                        Text(d.tip).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(d.detail)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint(d.detail)
+                }
             }
         }
     }

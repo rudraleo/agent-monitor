@@ -245,7 +245,7 @@ private func cost(_ s: Store, _ model: String) throws -> Double? {
         #expect("\(try ask(open, "tools/call", ["name": "search", "arguments": ["query": "SECRET COMMAND"]]))".contains("secret command"))
         #expect("\(try ask(open, "tools/call", ["name": "sessions", "arguments": old]))".contains("secret title"))
         let names = { (s: HistoryServer) in ((try ask(s, "tools/list")["result"] as? NSDictionary)?["tools"] as? [NSDictionary])?.count }
-        #expect(try names(closed) == 5 && names(open) == 7)
+        #expect(try names(closed) == 6 && names(open) == 8)
         #expect((try ask(closed, "initialize", ["protocolVersion": "2025-03-26"])["result"] as? NSDictionary)?["protocolVersion"] as? String == "2025-03-26")
         #expect((try ask(closed, "nope")["error"] as? NSDictionary)?["code"] as? Int == -32601)
         #expect(closed.answer(Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8)) == nil)

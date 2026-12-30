@@ -21,7 +21,7 @@ load = lambda n: json.load(open(f"{w}/{n}.json"))
 db = sqlite3.connect(f"{w}/history.sqlite")
 one = lambda q: db.execute(q).fetchone()[0]
 o, usage, tools = load("overview")[0], load("usage"), load("tools")
-cost, requests = one("SELECT SUM(cost) FROM usage"), one("SELECT COUNT(*) FROM usage")
+cost, requests = one("SELECT SUM(cost) FROM usage"), one("SELECT COUNT(*) FROM usage WHERE agent != 'unlogged'")
 calls = one("SELECT COUNT(*) FROM events WHERE kind = 'tool' AND copied = 0")
 assert requests > 100 and calls > 100, "the invented history is empty"
 for name, got, want in [

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 
 /// OpenAI Codex. One "rollout" file per session, a JSON record a line.
 struct CodexAdapter: TranscriptAdapter {
@@ -59,7 +60,9 @@ struct CodexAdapter: TranscriptAdapter {
         case ("event_msg", "token_count"):
             let info = p.obj("info"), last = info.obj("last_token_usage"), total = info.obj("total_token_usage").int("total_tokens")
             // Another computer may use another account.
-            if out.file.machine.isEmpty { for l in PlanLimit.codex(p.obj("rate_limits"), ts: ts) { try l.save(out.db) } }
+            let limits = PlanLimit.codex(p.obj("rate_limits"), ts: ts)
+            if out.file.machine.isEmpty { for l in limits { try l.save(out.db) } }
+            if !limits.isEmpty { try Self.onPlan(out.file.session, since: s.started, out.db) }
             if info.int("model_context_window") > 0 { s.contextWindow = info.int("model_context_window") }
             guard total > 0, !last.isEmpty else { return }
             s.contextTokens = last.int("total_tokens")
@@ -80,6 +83,23 @@ struct CodexAdapter: TranscriptAdapter {
             try out.event(.error, ts: ts, title: "API error", preview: p.str("message"), status: "error", line: line)
         default: break
         }
+    }
+
+    /// Only a ChatGPT plan has these limits; with an API key there are none.
+    static func onPlan(_ session: String, since: Double, _ db: Database) throws {
+        try db.cachedStatement(sql: "INSERT INTO billing SELECT ?1, ?2, 'subscription' WHERE NOT EXISTS(SELECT 1 FROM billing WHERE session = ?1)")
+            .execute(arguments: [session, since])
+    }
+
+    /// Whether a file has a plan's limits. They come with the first request, so little of it is read.
+    static func hasPlan(_ path: String) -> Bool {
+        var found = false
+        _ = try? LineScanner.scan(path: path, from: 0, budget: .max) { line in
+            guard line.contains("\"rate_limits\""), let p = line.json()?.obj("payload"), p.str("type") == "token_count" else { return }
+            found = !PlanLimit.codex(p.obj("rate_limits"), ts: 0).isEmpty
+            if found { throw CancellationError() }
+        }
+        return found
     }
 
     /// A prompt is written twice, for the model and for the screen.

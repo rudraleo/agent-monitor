@@ -256,6 +256,10 @@ public final class Store: @unchecked Sendable {
                 try db.execute(sql: "UPDATE sessions SET title = ? WHERE id = ?", arguments: [Writer.clip(Redact.text(title), 200), id])
             }
         }
+        m.registerMigration("v14") { db in
+            try Unlogged.createTable(db)
+            try Again.createTable(db)
+        }
         return m
     }
 
@@ -585,7 +589,7 @@ public final class Store: @unchecked Sendable {
 
     public func models() throws -> [ModelUse] {
         try pool.read {
-            try Row.fetchAll($0, sql: "SELECT model, COUNT(*) n, MAX(ts) t FROM usage GROUP BY model").map {
+            try Row.fetchAll($0, sql: "SELECT model, COUNT(*) FILTER (WHERE agent != '\(Unlogged.agent)') n, MAX(ts) t FROM usage GROUP BY model").map {
                 ModelUse(model: $0["model"], requests: $0["n"], last: Date(timeIntervalSince1970: $0["t"]))
             }
         }
@@ -604,7 +608,7 @@ public final class Store: @unchecked Sendable {
             let rows = try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT \(key) k, COUNT(*) n, SUM(u.input) i, SUM(u.cache_write) w, SUM(u.cache_read) r,
+                    SELECT \(key) k, COUNT(*) FILTER (WHERE u.agent != '\(Unlogged.agent)') n, SUM(u.input) i, SUM(u.cache_write) w, SUM(u.cache_read) r,
                            SUM(u.output) o, SUM(u.cost) c
                     FROM usage u JOIN sessions s ON s.id = u.session WHERE u.ts >= ?
                     GROUP BY k ORDER BY c DESC, o DESC

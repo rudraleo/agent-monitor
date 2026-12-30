@@ -35,7 +35,7 @@ extension Store {
             let custom = Dictionary(uniqueKeysWithValues: try Row.fetchAll(db, sql: "SELECT * FROM prices").map {
                 ($0["model"] as String, Price(input: $0["input"], write: $0["write"], read: $0["read"], output: $0["output"]))
             })
-            return try Row.fetchAll(db, sql: "SELECT model, COUNT(*) n, COUNT(listed) l FROM usage GROUP BY model ORDER BY n DESC").map { r in
+            return try Row.fetchAll(db, sql: "SELECT model, COUNT(*) FILTER (WHERE agent != '\(Unlogged.agent)') n, COUNT(listed) l FROM usage GROUP BY model ORDER BY n DESC").map { r in
                 let m: String = r["model"], known = Pricing.published(m)
                 return ModelPrice(model: m, requests: r["n"], published: known, custom: custom[m], recordsOwnCost: known == nil && r["l"] as Int > 0)
             }
@@ -66,7 +66,9 @@ extension Store {
                 let custom = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM prices WHERE model = ?)", arguments: [m]) ?? false
                 for r in try Row.fetchAll(db, sql: "SELECT rowid, * FROM usage WHERE model = ? AND listed IS NULL", arguments: [m]) {
                     let long: Int = r["write1h"], write: Int = r["cache_write"]
-                    let cost = Pricing.cost(model: m, input: r["input"], write5m: write - long, write1h: long, read: r["cache_read"], output: r["output"])
+                    let cost = Pricing.cost(model: m, input: r["input"], write5m: write - long, write1h: long, read: r["cache_read"], output: r["output"],
+                        // What Copilot adds up for a whole session has the model at the end of its id.
+                        summed: r["agent"] == Unlogged.agent || r["client"] == AgentClient.copilotCLI.rawValue && (r["msg_id"] as String).hasSuffix(":" + m))
                     try db.execute(sql: "UPDATE usage SET listed = ?1, cost = CASE WHEN ?2 THEN cost ELSE ?1 END WHERE rowid = ?3", arguments: [cost, custom, r["rowid"] as Int64])
                 }
             }

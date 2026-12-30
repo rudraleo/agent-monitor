@@ -100,7 +100,7 @@ extension Store {
                 SELECT SUM(kind = 'tool') c, SUM(kind = 'tool' AND status = 'error') e, SUM(kind = 'error') a
                 FROM events WHERE copied = 0 AND ts >= ?
                 """, arguments: [t]) { f.calls = r["c"] ?? 0; f.failed = r["e"] ?? 0; f.apiErrors = r["a"] ?? 0 }
-            if let r = try Row.fetchOne(db, sql: "SELECT COUNT(*) n, SUM(input + cache_write) i, SUM(cache_read) r FROM usage WHERE ts >= ?", arguments: [t]) {
+            if let r = try Row.fetchOne(db, sql: "SELECT COUNT(*) FILTER (WHERE agent != '\(Unlogged.agent)') n, SUM(input + cache_write) i, SUM(cache_read) r FROM usage WHERE ts >= ?", arguments: [t]) {
                 f.requests = r["n"]; f.input = r["i"] ?? 0; f.cached = r["r"] ?? 0
             }
             return f

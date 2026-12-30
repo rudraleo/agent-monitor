@@ -280,6 +280,7 @@ struct UsageView: View {
     @State private var series: [UsagePoint] = []
     @State private var rows: [UsageGroup] = []
     @State private var split = BillingSplit()
+    @State private var drivers: [CostDriver] = []
     // The range the loaded figures belong to.
     @State private var from = Date.distantPast
     @State private var bucket = 86400.0
@@ -287,7 +288,7 @@ struct UsageView: View {
     private struct Key: Equatable { var r: Range; var m: Store.UsageMetric; var g: Store.Grouping }
 
     var body: some View {
-        VStack(spacing: 14) {
+        ScrollView { VStack(spacing: 14) {
             HStack {
                 Picker("Measure", selection: $metric) { ForEach(Store.UsageMetric.allCases, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
@@ -297,12 +298,13 @@ struct UsageView: View {
             }
             BillingPanel(split: split)
             HStack(alignment: .top, spacing: 14) { BudgetsPanel(); LimitsPanel() }
+            if !drivers.isEmpty { CostDriversPanel(drivers: drivers) }
             if series.isEmpty { Text("No usage in this range.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60) } else { UsageChartPanel(title: metric == .cost ? "Usage at API prices, by model" : "\(metric.rawValue) by model", points: series, from: from, bucket: bucket, metric: metric) }
             HStack {
                 Picker("Group by", selection: $group) { ForEach(Store.Grouping.allCases, id: \.self) { Text($0.rawValue) } }
                     .pickerStyle(.segmented).fixedSize()
                 Spacer()
-                Text("Claude costs are estimated at API list prices, not what a subscription bills. Grok records its own.")
+                Text("Costs are API list prices, or what the agent recorded. A subscription does not bill them.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Table(rows) {
@@ -315,8 +317,11 @@ struct UsageView: View {
                 TableColumn("Cost") { Text(Format.cost($0.cost)).monospacedDigit() }
             }
             .scrollContentBackground(.hidden)
+            // As tall as its rows, so the page scrolls and not the table. Many branches scroll inside it.
+            .frame(height: CGFloat(min(max(rows.count, 1), 20)) * 28 + 36)
+            .scrollDisabled(rows.count <= 20)
         }
-        .padding(16)
+        .padding(16) }
         .orNothingYet(model.sessions.isEmpty)
         .task(id: ReloadKey(input: Key(r: range, m: metric, g: group), revision: model.revision)) {
             let (r, m, g) = (range, metric, group)
@@ -324,6 +329,7 @@ struct UsageView: View {
             let loaded = await model.query { try $0.usageSeries(since: since, bucket: r.bucket, metric: m) } ?? []
             (series, from, bucket) = (loaded, since, r.bucket)
             rows = await model.query { try $0.usage(since: r.since, by: g) } ?? []
+            drivers = await model.query { try $0.costDrivers(since: since) } ?? []
             let planSince = model.account?.assumedFrom
             split = await model.query { try $0.billing(since: r.since, planSince: planSince) } ?? BillingSplit()
         }
