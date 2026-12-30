@@ -19,6 +19,8 @@ public final class Indexer: @unchecked Sendable {
     private let own: [any TranscriptAdapter]
     private var sources: [(file: SourceFile, adapter: any TranscriptAdapter)] = []
     private var listed = -Double.infinity
+    /// Whether every total has been compared since this began. The app may have been closed before the last one was.
+    private var filled = false, lookedAgain = false
     private var known: [String: (offset: Int64, state: FileState)] = [:]
 
     public convenience init(store: Store) {
@@ -93,8 +95,10 @@ public final class Indexer: @unchecked Sendable {
         onProgress?(progress)
 
         var spent = 0
+        var read: Set<String> = []
         for p in pending {
             var done = false
+            if p.file.client == .claudeCode { read.insert(p.file.session) }
             while !done {
                 let before = known[p.file.path]!.offset
                 do {
@@ -110,17 +114,29 @@ public final class Indexer: @unchecked Sendable {
                     progress.failures[p.file.path] = String(describing: error)
                     done = true
                 }
-                let read = known[p.file.path]!.offset - before
-                if read > 0 { progress.changed = true }
-                progress.bytesLeft = max(0, progress.bytesLeft - read)
-                spent += Int(read)
+                let bytes = known[p.file.path]!.offset - before
+                if bytes > 0 { progress.changed = true }
+                progress.bytesLeft = max(0, progress.bytesLeft - bytes)
+                spent += Int(bytes)
                 onProgress?(progress)
-                if spent >= budget { return progress }
+                if spent >= budget { try fill(read); return progress }
             }
             progress.filesLeft -= 1
         }
+        try fill(read)
+        if !filled { try store.pool.write { try Unlogged.fillAll($0) }; filled = true }
+        if !lookedAgain {
+            if try Again.look(store) { progress.changed = true }
+            lookedAgain = try store.pool.read { try Bool.fetchOne($0, sql: "SELECT EXISTS(SELECT 1 FROM again)") } == false
+        }
         progress.unread = unread()
         return progress
+    }
+
+    /// A session's subagents have files of their own, so its total is compared once all that was new has been read.
+    private func fill(_ sessions: Set<String>) throws {
+        if sessions.isEmpty { return }
+        try store.pool.write { try Unlogged.fill(sessions, $0) }
     }
 
     private func unread() -> [FormatNotice] {
@@ -153,6 +169,7 @@ public final class Indexer: @unchecked Sendable {
         try store.pool.write { db in
             try db.execute(sql: "DELETE FROM events WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM usage WHERE path = ?", arguments: [f.path])
+            try db.execute(sql: "DELETE FROM totals WHERE path = ?", arguments: [f.path])
             try db.execute(sql: "DELETE FROM files WHERE path = ?", arguments: [f.path])
         }
         known[f.path] = (0, FileState())

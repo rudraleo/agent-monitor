@@ -151,6 +151,8 @@ struct ClaudeAdapter: TranscriptAdapter {
         case "custom-title":
             s.titleIsChosen = !o.str("customTitle").isEmpty
             if s.titleIsChosen == true { s.title = o.str("customTitle"); s.titleIsGenerated = true }
+        case "cost-state":
+            if out.file.agent.isEmpty { try Unlogged.save(o, session: out.file.session, path: out.file.path, ts: s.last, out.db) }
         case "permission-mode":
             s.permissionMode = o.str("permissionMode")
         case "api-request":

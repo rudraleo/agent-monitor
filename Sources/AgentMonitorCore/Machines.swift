@@ -82,7 +82,7 @@ extension Store {
         try pool.write { db in
             try db.execute(sql: "DELETE FROM agents WHERE session IN (SELECT id FROM sessions WHERE machine = ?)", arguments: [m.id.uuidString])
             try db.execute(sql: "DELETE FROM sessions WHERE machine = ?", arguments: [m.id.uuidString])
-            for t in ["events", "usage", "files"] { try db.execute(sql: "DELETE FROM \(t) WHERE substr(path, 1, ?) = ?", arguments: [like.count, like]) }
+            for t in ["events", "usage", "totals", "again", "files"] { try db.execute(sql: "DELETE FROM \(t) WHERE substr(path, 1, ?) = ?", arguments: [like.count, like]) }
         }
         if FileManager.default.fileExists(atPath: dir) { try FileManager.default.removeItem(atPath: dir) }
     }

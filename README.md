@@ -112,7 +112,7 @@ If the key is lost, the copies can't be read and can only be deleted. While they
 | --- | --- | --- | --- |
 | Claude Code, including sessions started in Claude Desktop | Yes | Reported by the agent | Estimated from list prices |
 | Grok CLI | Yes | Estimated, or reported with its hook | Recorded by the agent |
-| Codex | Yes | Estimated, or reported with its hook | No built-in prices; add them in Settings > Prices |
+| Codex | Yes | Estimated, or reported with its hook | Estimated from OpenAI list prices |
 | Antigravity | Yes | Estimated | Estimated from Gemini list prices |
 | Gemini CLI | Yes | Estimated | Estimated from Gemini list prices |
 | OpenCode | Yes | Estimated | Recorded by the agent, else list prices |
@@ -243,9 +243,12 @@ The Sessions page can show a board with a column for each status.
 Agents do not record who pays for a request. For each running Claude Code session the app checks which sign-in variables
 exist (names only, never values), the Claude Code settings files, and the plan type in `~/.claude.json`, then saves
 "plan" or "API". Claude usage from before that was saved is assumed to be on the current plan and shown as assumed.
-All amounts are list-price estimates, except Grok's, which it records itself. Settings > Prices changes what a model costs, past requests included.
+Amounts are list-price estimates, unless the agent records its own, as Grok does. Settings > Prices changes what a model costs, past requests included.
 Gemini has published prices; cache writes, charged from 12 January 2027, are not recorded by Antigravity. Extra usage beyond a plan cannot be told apart.
-Claude Code keeps no token counts for the small requests behind web searches and page fetches, or for some others, so its real total is a little higher than what is shown.
+Claude Code does not log every request it makes for itself, such as the ones behind page fetches. When a session closes it saves its own total, and the app adds what
+the log left out, on the day it closed. Until then, and for forked sessions, the amount shown can be a little low.
+OpenAI's prices are for its Standard tier. A model it does not list, such as an older Codex one, has no price until you add it. Codex sessions that report ChatGPT plan limits count as covered by the plan.
+**What drives your cost** on the Usage page shows how much went to long conversations, coming back after a break, subagents and Claude Code's own requests, with a tip for each. `agentmon drivers` prints the same.
 
 **Budgets** on the Usage page are for a day, week or month, for everything or one agent, and count list prices. The forecast continues the pace of the last seven days. With plan usage left out, budgets and the daily cost alert still count agents that do not say who pays.
 **Plan limits** are what Claude Code reports to its status line. Turning them on adds a small command to that setting, after a backup, and keeps the status line you had.

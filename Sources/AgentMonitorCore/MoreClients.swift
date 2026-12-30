@@ -174,18 +174,18 @@ struct CopilotAdapter: TranscriptAdapter {
                 s.counts = s.counts ?? [:]
                 s.counts![model] = total
                 guard new.contains(where: { $0 > 0 }) else { continue }
-                try usage("\(out.file.nativeID):\(id):\(model)", ts, model, Dictionary(uniqueKeysWithValues: zip(names, new.map { $0 as Any })), nano: nano == nil ? nil : Double(new[4]), out)
+                try usage("\(out.file.nativeID):\(id):\(model)", ts, model, Dictionary(uniqueKeysWithValues: zip(names, new.map { $0 as Any })), nano: nano == nil ? nil : Double(new[4]), summed: true, out)
             }
         default: break
         }
     }
 
-    private func usage(_ id: String, _ ts: Double, _ model: String, _ u: JSON, nano: Double?, _ out: Writer) throws {
+    private func usage(_ id: String, _ ts: Double, _ model: String, _ u: JSON, nano: Double?, summed: Bool = false, _ out: Writer) throws {
         let read = u.int("cacheReadTokens"), write = u.int("cacheWriteTokens"), input = max(0, u.int("inputTokens") - read - write), output = u.int("outputTokens")
         // A billion of these units is one GitHub credit, a cent.
         try out.usage(
             id: id, ts: ts, model: model, input: input, write: write, read: read, output: output, thinking: u.int("reasoningTokens"),
-            cost: nano.map { $0 / 1e11 } ?? Pricing.cost(model: model, input: input, write5m: write, write1h: 0, read: read, output: output))
+            cost: nano.map { $0 / 1e11 } ?? Pricing.cost(model: model, input: input, write5m: write, write1h: 0, read: read, output: output, summed: summed))
     }
 }
 private extension JSON { var nano: Double? { (self["totalNanoAiu"] as? NSNumber)?.doubleValue } }
