@@ -19,13 +19,14 @@ Antigravity, Gemini CLI, OpenCode, Copilot CLI, Cline and Aider.
 
 <img src="Screenshots/dashboard-dark.png" alt="The dashboard: working sessions, tokens, CPU, memory, power, each agent, where tokens go and cost by model">
 
-- **Live sessions:** who is working, who is waiting for you, and how full each context is.
+- **Live sessions:** who is working, who is waiting for you, how full each context is, and which run an older version of their agent. Pin, tag and note the ones that matter.
 - **Everything an agent did:** prompts, replies, tool calls and their results, subagents and tasks, with search.
-- **Cost:** tokens and list prices by model, project, branch and day, with plan and API use kept apart, budgets, and how much of a Claude plan is used.
+- **Cost:** tokens and list prices by model, project, branch, day, prompt, skill, MCP server and pull request, with plan and API use kept apart, budgets, and how much of a Claude plan is used.
 - **Hierarchy:** sessions under the ones they were forked or moved to the background from, with their subagents, or all in one flat list.
 - **Changes:** the files a session edited, what is different in them, and two sessions side by side.
+- **Risky actions:** calls that deleted files, discarded git work, ran a download or opened secrets, in one list.
 - **Resources:** CPU, memory and power for each agent, kept for 14 days.
-- **Alerts:** an agent needs you, is stuck, repeats itself, keeps failing or passes a limit, on your Mac or through a webhook.
+- **Alerts:** an agent needs you, is stuck, repeats itself, keeps failing, does something risky or passes a limit, on your Mac or through a webhook, and a weekly summary if you want one.
 - **Extensions:** the plugins, skills, MCP servers, hooks and settings of each agent, and marketplaces to add more from.
 - **Widget and Shortcuts:** who is waiting, who is working and what today cost.
 - **Ask:** questions answered by Apple's on-device model, on Macs with Apple Intelligence turned on.
@@ -37,9 +38,11 @@ Only agents found on your Mac appear. Without any, the pages and the widget say 
 | --- | --- |
 | ![A session's cost, tokens, context and tools](Screenshots/session.png) | ![The parts of a session's context and how it grew](Screenshots/context.png) |
 | **Cost, budgets and plan limits** | **When agents work** |
-| ![Usage at API prices by model, with what a plan covers, two budgets and how much of a Claude plan is used](Screenshots/usage.png) | ![Tool calls by hour and weekday, a health score and the latest activity](Screenshots/activity.png) |
+| ![What a plan covers, two budgets, how much of a Claude plan is used, what drives the cost, and the prompts, skills and MCP servers that cost the most](Screenshots/usage.png) | ![Tool calls by hour and weekday, a health score and the latest activity](Screenshots/activity.png) |
 | **Which session came from which, and two side by side** | **What needs you, in the menu bar** |
 | ![Sessions and subagents under the session they came from, beside a comparison of two sessions](Screenshots/hierarchy.png) | <img src="Screenshots/needs-you.png" width="280" alt="Two sessions that need an answer, each with what it asks and a Go to It button, above a budget, a plan limit and the other sessions"> |
+| **What each prompt cost** | **Risky actions** |
+| ![A session's prompts with when each was sent, how long it took, its calls, tokens and cost](Screenshots/prompts.png) | ![How often each tool was called, above a list of calls that deleted files or opened secrets](Screenshots/risky.png) |
 
 The projects and figures in these pictures are invented. `Scripts/screenshots.sh` makes them without reading your agents' files.
 
